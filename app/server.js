@@ -104,15 +104,17 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     const port = portOf(settings.value.port);
     if (!linkSupported || port.id !== 'victory-nvidia' || !launcher.pid) return;
     loading?.stop();
+    const exe = settings.value.victory;
     const status = path.join(dataDir, 'loading.json');
     loading = new LoadingTracker({
       log: launcher.logFile, status, ready: readyFile, pid: launcher.pid,
       server: session.status !== 'idle' ? (session.client?.serverName || session.address || '') : '',
       skipTitle: cleanOptions(port, settings.value.portOptions[port.id]).skipTitle,
+      onPreloaded: () => markPrepared(exe),
     });
     try {
-      const exe = await buildLink(linkDir);
-      spawn(exe, ['--loading', status], { detached: true, stdio: 'ignore' }).unref();
+      const linkExe = await buildLink(linkDir);
+      spawn(linkExe, ['--loading', status], { detached: true, stdio: 'ignore' }).unref();
     } catch (e) { console.error('[chargement]', e.message); }
   };
 
@@ -131,14 +133,15 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     SIXM_READY_FILE: readyFile, // écrit par le module SixM dans le jeu quand le monde est dessiné
     ...(settings.value.scanner && { SIXM_SCANNER: '1' }), // lu par le module SixM au lancement du jeu
   });
-  // Premier lancement d'un victory.exe (un par version compilée) : retenu pour les shaders préparés une fois.
+  // Shaders préparés pour ce victory.exe (son chemin, sa taille, sa date) : retenu une fois la préparation finie
+  // (« Shaders preloaded in » dans le journal), pas avant : fermée en route, elle reprend au lancement suivant.
   const preparedFile = path.join(dataDir, 'prepared.txt');
-  const firstRun = (exe) => {
-    let seen = [];
-    try { seen = fs.readFileSync(preparedFile, 'utf8').split(/\r?\n/).filter(Boolean); } catch { /* aucun encore */ }
-    if (seen.includes(exe)) return false;
-    try { fs.writeFileSync(preparedFile, [...seen.slice(-20), exe].join('\n') + '\n'); } catch { /* sans mémoire : préparé à chaque fois */ }
-    return true;
+  const exeKey = (exe) => { try { const st = fs.statSync(exe); return `${exe}|${st.size}|${Math.round(st.mtimeMs)}`; } catch { return exe; } };
+  const prepared = () => { try { return fs.readFileSync(preparedFile, 'utf8').split(/\r?\n/).filter(Boolean); } catch { return []; } };
+  const firstRun = (exe) => !prepared().includes(exeKey(exe));
+  const markPrepared = (exe) => {
+    const seen = prepared(), key = exeKey(exe);
+    if (!seen.includes(key)) try { fs.writeFileSync(preparedFile, [...seen.slice(-20), key].join('\n') + '\n'); } catch { /* préparé de nouveau la prochaine fois */ }
   };
   const launchArgs = (exe, console) => portArgs(portOf(settings.value.port), settings.value.portOptions[settings.value.port], exe, console, pc,
     { firstRun: portOf(settings.value.port).id === 'victory-nvidia' && firstRun(settings.value.victory), cores: os.availableParallelism?.() ?? os.cpus().length });

@@ -26,12 +26,17 @@ test('écran de chargement : suit le journal et s\'arrête quand le monde est de
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sixm-'));
   const at = (f) => path.join(dir, f);
   fs.writeFileSync(at('victory.log'), '');
-  const t = new LoadingTracker({ log: at('victory.log'), status: at('loading.json'), ready: at('ready.txt'), server: 'Mon serveur', pid: 42 });
+  let preloaded = 0;
+  const t = new LoadingTracker({ log: at('victory.log'), status: at('loading.json'), ready: at('ready.txt'), server: 'Mon serveur', pid: 42, onPreloaded: () => preloaded++ });
   const read = () => JSON.parse(fs.readFileSync(at('loading.json'), 'utf8'));
   assert.deepEqual([read().step, read().server, read().pid, read().done], [0, 'Mon serveur', 42, false]);
   fs.appendFileSync(at('victory.log'), '500 shaders in the cache, file 1 of 34 (3 %, 10 % of bytes), 2 s\nmoitié de li');
   await wait(450);
   assert.deepEqual([read().step, read().progress], [STEPS.shaders, 0.1]);
+  assert.equal(preloaded, 0);
+  fs.appendFileSync(at('victory.log'), 'gne\nShaders preloaded in 12.5 min. Starting the game.\n');
+  await wait(450);
+  assert.equal(preloaded, 1, 'préparation finie : retenue');
   fs.writeFileSync(at('ready.txt'), 'world');
   await wait(450);
   assert.deepEqual([read().step, read().done], [STEPS.world, true]);

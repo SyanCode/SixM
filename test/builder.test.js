@@ -122,9 +122,11 @@ test('installation : clone épinglé, cargo --locked, chemin renseigné, sans re
   delete process.env.RUSTUP_TOOLCHAIN;
   assert.deepEqual([b.status, b.error], ['done', null]);
   const out = path.join(dir, 'builds', `${A.slice(0, 12)}-${b.module.id.slice(0, 6)}`, 'victory.exe');
-  assert.deepEqual(done, [out]);
+  const game = path.join(dir, 'game', 'victory.exe');
+  assert.deepEqual(done, [game], 'toujours lancé au même endroit : les pipelines faits restent valables');
+  assert.ok(isExe(out), 'chaque version gardée dans builds/');
   assert.equal(b.installed().commit, A);
-  assert.ok(fs.existsSync(path.join(path.dirname(out), 'LICENSE')), 'la licence accompagne le binaire');
+  for (const f of [out, game]) assert.ok(fs.existsSync(path.join(path.dirname(f), 'LICENSE')), 'la licence accompagne le binaire');
   const src = (f) => fs.readFileSync(path.join(dir, 'src', f), 'utf8');
   assert.match(src('apps/victory/Cargo.toml'), /\[dependencies\]\nsixm-bridge = /);
   assert.match(src('apps/victory/src/main.rs'), /fn main\(\) -> Result<\(\)> \{\n {4}sixm_bridge::start\(\);\n {4}run/);
@@ -301,8 +303,12 @@ test('module changé : recompilation de la même version, un seul essai automati
   put('cargo.mode', '');
   await b.rebuild();
   assert.deepEqual([b.status, b.installed().commit, b.moduleStale()], ['done', A, false]);
-  assert.ok(b.installed().exe.includes('-ffffff'));
-  assert.ok(b.installed().exe.startsWith(path.join(dir, 'builds')));
+  assert.ok(fs.readdirSync(path.join(dir, 'builds')).some((d) => d.endsWith('-ffffff')), 'la nouvelle version dans builds/');
+  const game = path.join(dir, 'game', 'victory.exe');
+  assert.equal(b.installed().exe, game, 'lancée au même endroit');
+  const date = fs.statSync(game).mtimeMs;
+  await b.rebuild({ force: true });
+  assert.equal(fs.statSync(game).mtimeMs, date, 'programme identique : ni recopié, ni pris pour neuf');
 });
 
 test('journal à copier : en-tête de diagnostic, journal complet, dossier personnel masqué', async () => {

@@ -26,6 +26,7 @@ export function readLine(state, line) {
     const [done, total] = [Number(m[1]), Number(m[2])];
     return { ...state, step: STEPS.pipelines, title: 'Préparation des pipelines', detail: `${nf(done)} sur ${nf(total)} · une seule fois par version`, progress: total ? done / total : 0 };
   }
+  if (/^Shaders preloaded in /.test(line)) return { ...state, preloaded: true };
   if (/host D3D12 device ready/.test(line) && state.step === STEPS.start) {
     return { ...state, title: 'Démarrage du jeu', detail: 'Carte graphique prête' };
   }
@@ -39,8 +40,8 @@ export function readLine(state, line) {
 
 /** Suit un lancement : `status` est le fichier relu par l'écran de chargement. */
 export class LoadingTracker {
-  constructor({ log, status, ready, server = '', skipTitle = true, pid = 0, maxTitleMs = 90000 }) {
-    Object.assign(this, { log, status, ready, maxTitleMs });
+  constructor({ log, status, ready, server = '', skipTitle = true, pid = 0, maxTitleMs = 90000, onPreloaded = () => {} }) {
+    Object.assign(this, { log, status, ready, maxTitleMs, onPreloaded });
     this.state = { step: STEPS.start, title: 'Lancement de VIctory-NVIDIA', detail: 'Préparation', progress: null, server, pid, skipTitle, done: false };
     this.offset = 0;
     this.rest = '';
@@ -72,6 +73,7 @@ export class LoadingTracker {
       const lines = (this.rest + text).split(/\r?\n|\r/);
       this.rest = lines.pop();
       for (const line of lines) this.state = readLine(this.state, line);
+      if (this.state.preloaded && !before.preloaded) this.onPreloaded();
     }
     if (fs.existsSync(this.ready)) this.state = { ...this.state, step: STEPS.world, title: 'Bienvenue', detail: '', progress: 1, done: true };
     else if (this.state.firstFrameAt && Date.now() - this.state.firstFrameAt > this.maxTitleMs) this.state = { ...this.state, done: true };

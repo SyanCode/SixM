@@ -550,12 +550,37 @@ export class VictoryBuilder {
       await this.#compile(done);
     }
     this.#alive();
+    const exe = this.#place(done);
     const tmp = path.join(this.dir, 'state.json.tmp');
-    fs.writeFileSync(tmp, JSON.stringify({ commit, exe: done, builtAt: new Date().toISOString(), module: this.module.id }, null, 2) + '\n');
+    fs.writeFileSync(tmp, JSON.stringify({ commit, exe, builtAt: new Date().toISOString(), module: this.module.id }, null, 2) + '\n');
     fs.renameSync(tmp, path.join(this.dir, 'state.json'));
     this.#progress('Terminé', 1);
-    this.#line(`${this.name} ${commit.slice(0, 12)} : ${done}`);
-    this.onInstalled(done);
+    this.#line(`${this.name} ${commit.slice(0, 12)} : ${exe}`);
+    this.onInstalled(exe);
+  }
+
+  /**
+   * Le victory.exe lancé est toujours au même endroit (game/victory.exe) : le portage et le pilote de la carte
+   * gardent les pipelines déjà faits par chemin du programme, et un nouveau chemin à chaque version les faisait
+   * tous refaire. builds/ garde chaque version. Un programme identique n'est pas recopié (même date : rien n'est
+   * pris pour neuf) ; s'il ne peut pas être remplacé (le jeu tourne), la version de builds/ est lancée.
+   */
+  #place(built) {
+    const dir = path.join(this.dir, 'game'), exe = path.join(dir, 'victory.exe');
+    const digest = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+    try {
+      if (isExe(exe) && digest(exe) === digest(built)) return exe;
+      fs.mkdirSync(dir, { recursive: true });
+      fs.copyFileSync(built, `${exe}.new`);
+      fs.renameSync(`${exe}.new`, exe);
+      const license = path.join(path.dirname(built), 'LICENSE');
+      if (fs.existsSync(license)) fs.copyFileSync(license, path.join(dir, 'LICENSE'));
+      return exe;
+    } catch (e) {
+      this.#line(`${exe} n'a pas pu être remplacé (${e.code ?? e.message}) : ${built} est lancé à sa place`);
+      try { fs.rmSync(`${exe}.new`, { force: true }); } catch { /* rien */ }
+      return built;
+    }
   }
 
   async #checkout(commit) {
