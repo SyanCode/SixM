@@ -171,6 +171,18 @@ const legal = (name) => `<h1>Mentions légales</h1>
 <h2>Données personnelles</h2>
 <p>Le détail des données traitées et vos droits sont dans la <a href="/confidentialite">politique de confidentialité</a>.</p>`;
 
+/** robots.txt et sitemap.xml, ou null pour un autre chemin. L'origine vient de `publicUrl`, à défaut de l'en-tête Host. */
+export function renderCrawlerFile(path, config, host) {
+  if (path !== '/robots.txt' && path !== '/sitemap.xml') return null;
+  const origin = config.publicUrl || (host && /^[\w.:-]+$/.test(host) ? `https://${host}` : '');
+  if (path === '/robots.txt') {
+    return { type: 'text/plain; charset=utf-8', body: `User-agent: *\nAllow: /\n${origin ? `\nSitemap: ${origin}/sitemap.xml\n` : ''}` };
+  }
+  if (!origin) return null;
+  const urls = Object.keys(PAGES).map((p) => `  <url><loc>${esc(origin + p)}</loc></url>`).join('\n');
+  return { type: 'application/xml; charset=utf-8', body: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n` };
+}
+
 /** HTML de la page demandée, ou null si ce chemin n'est pas une page. */
 export function renderPage(path, config) {
   const kind = Object.hasOwn(PAGES, path) ? PAGES[path] : null;

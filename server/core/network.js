@@ -5,7 +5,7 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { playerUid, verifyChallenge } from '../identity.js';
 import { cleanValue } from '../menus.js';
-import { renderPage } from '../legal.js';
+import { renderPage, renderCrawlerFile } from '../legal.js';
 
 const PING_MS = 15000;
 const MAX_BUFFERED = 1 << 20;
@@ -95,6 +95,14 @@ export class Network {
       if (html) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' });
         res.end(req.method === 'HEAD' ? undefined : html);
+        return;
+      }
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const file = renderCrawlerFile((req.url ?? '').split(/[?#]/)[0], this.config, req.headers.host);
+      if (file) {
+        res.writeHead(200, { 'content-type': file.type, 'cache-control': 'public, max-age=3600' });
+        res.end(req.method === 'HEAD' ? undefined : file.body);
         return;
       }
     }
