@@ -105,7 +105,17 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     ...characterEnv(characterFile, models()),
     ...(settings.value.scanner && { SIXM_SCANNER: '1' }), // lu par le module SixM au lancement du jeu
   });
-  const launchArgs = (exe, console) => portArgs(portOf(settings.value.port), settings.value.portOptions[settings.value.port], exe, console, pc);
+  // Premier lancement d'un victory.exe (un par version compilée) : retenu pour les shaders préparés une fois.
+  const preparedFile = path.join(dataDir, 'prepared.txt');
+  const firstRun = (exe) => {
+    let seen = [];
+    try { seen = fs.readFileSync(preparedFile, 'utf8').split(/\r?\n/).filter(Boolean); } catch { /* aucun encore */ }
+    if (seen.includes(exe)) return false;
+    try { fs.writeFileSync(preparedFile, [...seen.slice(-20), exe].join('\n') + '\n'); } catch { /* sans mémoire : préparé à chaque fois */ }
+    return true;
+  };
+  const launchArgs = (exe, console) => portArgs(portOf(settings.value.port), settings.value.portOptions[settings.value.port], exe, console, pc,
+    { firstRun: portOf(settings.value.port).id === 'victory-nvidia' && firstRun(settings.value.victory) });
   const victory = current();
   if (!victoryValid() && victory.supported) {
     const known = victory.installed();

@@ -101,20 +101,31 @@ export const PORTS = [
     env: {},
     // Réglages adaptés : ceux que hardware.js recommande pour ce PC, à la place des cinq suivants. Ce que le
     // menu F1 a enregistré passe toujours avant ; sa ligne « Réglages adaptés à ce PC » y remet ceux-ci.
-    launch: (v, exe, console, pc) => {
+    // Plein écran : --set, seul moyen (le lanceur du portage efface les VICTORY_… reçus) ; il passe alors avant le menu F1.
+    // Shaders : précompilés au premier lancement de chaque version compilée (extra.firstRun), puis plus jamais.
+    launch: (v, exe, console, pc, extra = {}) => {
       const r = v.auto && pc ? recommend(pc) : null;
+      const start = [...(v.fullscreen ? ['--set', 'VICTORY_FULLSCREEN=1'] : []), ...(v.preload && extra.firstRun ? ['--preload'] : [])];
       if (r) {
         return [
           'play', exe, ...(console === 'series-s' || r.console === 'series-s' ? ['--series-s'] : []), '--res', r.res, '--dlss', r.dlss,
-          ...(r.framegen ? ['--framegen', String(r.framegen)] : []), '--fps', r.fps,
+          ...(r.framegen ? ['--framegen', String(r.framegen)] : []), '--fps', r.fps, ...start,
         ];
       }
       return [
         'play', exe, ...(console === 'series-s' ? ['--series-s'] : []), '--res', v.native1440p ? '1440' : '4k',
-        '--dlss', v.dlss ? v.dlssMode : 'off', ...(v.frameGen ? [] : ['--no-framegen-ready']), '--fps', v.fps,
+        '--dlss', v.dlss ? v.dlssMode : 'off', ...(v.frameGen ? [] : ['--no-framegen-ready']), '--fps', v.fps, ...start,
       ];
     },
     options: [
+      {
+        id: 'fullscreen', type: 'bool', label: 'Plein écran', default: true,
+        description: 'Fenêtre sans bordure à la taille de l\'écran. Désactivé : le choix du menu F1.',
+      },
+      {
+        id: 'preload', type: 'bool', label: 'Préparer les shaders au premier lancement', default: true,
+        description: 'Au premier lancement de chaque nouvelle version, tous les shaders sont compilés avant le jeu : plus long une fois, puis moins de saccades.',
+      },
       {
         id: 'auto', type: 'bool', label: 'Réglages adaptés à ce PC', default: true,
         description: 'SixM choisit image, DLSS, génération d\'images et limite d\'images/s selon la carte graphique et la RAM, pour que le jeu reste jouable. Désactivé : les réglages ci-dessous.',
@@ -180,8 +191,8 @@ export function cleanOptions(port, values = {}) {
 }
 
 /** Arguments de victory.exe pour lancer `exe` avec ce portage et ces options. */
-export function portArgs(port, values, exe, console, pc = null) {
-  return port.launch ? port.launch(cleanOptions(port, values), exe, console, pc) : ['run', exe, '--execute', '--console', console];
+export function portArgs(port, values, exe, console, pc = null, extra = {}) {
+  return port.launch ? port.launch(cleanOptions(port, values), exe, console, pc, extra) : ['run', exe, '--execute', '--console', console];
 }
 
 /**

@@ -36,9 +36,12 @@ test('options de lancement : variables d\'environnement du portage', () => {
   const nv = PORTS.find((p) => p.id === 'victory-nvidia');
   // Lancé par son propre `play`, comme sans SixM : ses réglages, aucune variable copiée.
   assert.deepEqual(portEnv(nv, {}), {});
-  assert.deepEqual(portArgs(nv, {}, 'D:\\Jeu\\game.exe', 'series-x'), ['play', 'D:\\Jeu\\game.exe', '--res', '1440', '--dlss', 'quality', '--fps', '1000']);
-  assert.deepEqual(portArgs(nv, { dlss: false, frameGen: false, native1440p: false, fps: '60', dlssMode: 'ultra' }, 'g.exe', 'series-s'),
-    ['play', 'g.exe', '--series-s', '--res', '4k', '--dlss', 'off', '--no-framegen-ready', '--fps', '60']);
+  const FULL = ['--set', 'VICTORY_FULLSCREEN=1'];
+  assert.deepEqual(portArgs(nv, {}, 'D:\\Jeu\\game.exe', 'series-x'), ['play', 'D:\\Jeu\\game.exe', '--res', '1440', '--dlss', 'quality', '--fps', '1000', ...FULL]);
+  assert.deepEqual(portArgs(nv, { dlss: false, frameGen: false, native1440p: false, fps: '60', dlssMode: 'ultra', fullscreen: false }, 'g.exe', 'series-s'),
+    ['play', 'g.exe', '--series-s', '--res', '4k', '--dlss', 'off', '--no-framegen-ready', '--fps', '60'], 'plein écran laissé au menu F1');
+  assert.deepEqual(portArgs(nv, {}, 'g.exe', 'series-x', null, { firstRun: true }).slice(-3), [...FULL, '--preload'], 'shaders préparés au premier lancement');
+  assert.ok(!portArgs(nv, { preload: false }, 'g.exe', 'series-x', null, { firstRun: true }).includes('--preload'));
   assert.equal(portArgs(nv, { dlssMode: 'balanced' }, 'g.exe', 'series-x')[5], 'balanced');
   assert.deepEqual(portEnv(nv, { streamline: 'D:\\SL' }), { VICTORY_STREAMLINE_DIR: 'D:\\SL' }, 'les dossiers passent, play les garde');
   assert.deepEqual(portArgs(PORTS[0], {}, 'g.exe', 'series-x'), ['run', 'g.exe', '--execute', '--console', 'series-x'], 'les autres : run');
