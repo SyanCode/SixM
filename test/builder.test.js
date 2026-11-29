@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createApp } from '../app/server.js';
-import { hideWarnings, isExe, PINNED, VictoryBuilder } from '../app/builder.js';
+import { hideWarnings, isExe, MENU_EDITS, moduleSource, PINNED, skinMenu, VictoryBuilder } from '../app/builder.js';
 
 const skip = process.platform !== 'win32' && 'Windows seulement';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sixm-'));
@@ -347,4 +347,32 @@ test('journal : avertissements du code du portage masqués, erreurs gardées', (
     'error[E0425]: cannot find value `x` in this scope', '  --> src\\main.rs:2:5', '   |',
     '    Finished `release` profile [optimized + debuginfo] target(s) in 1m 04s',
   ]);
+});
+
+test('menu F1 : apparence SixM branchée si le menu a la forme attendue, sinon laissé tel quel', () => {
+  const src = tmp(), menu = path.join(src, 'crates', 'victory-gpu', 'src', 'host', 'menu.rs');
+  const skin = Buffer.from('// apparence\n');
+  assert.equal(skinMenu(src, skin), 'absent');
+  fs.mkdirSync(path.dirname(menu), { recursive: true });
+  const original = MENU_EDITS.map(([from], i) => `// ${i}\n${from}`).join('\n').replaceAll('\n', '\r\n');
+  fs.writeFileSync(menu, original.replace('let part', 'let piece'));
+  assert.equal(skinMenu(src, skin), 'unknown');
+  assert.equal(fs.readFileSync(menu, 'utf8'), original.replace('let part', 'let piece'), 'rien de touché');
+  assert.ok(!fs.existsSync(path.join(path.dirname(menu), 'menu', 'skin.rs')));
+  fs.writeFileSync(menu, original);
+  assert.equal(skinMenu(src, skin), 'skinned');
+  const text = fs.readFileSync(menu, 'utf8');
+  assert.ok(!text.replaceAll('\r\n', '').includes('\n'), 'fins de ligne gardées');
+  for (const [, to] of MENU_EDITS) assert.ok(text.includes(to.replaceAll('\n', '\r\n')));
+  assert.deepEqual(fs.readFileSync(path.join(path.dirname(menu), 'menu', 'skin.rs')), skin);
+});
+
+test('menu F1 : l\'apparence compte dans l\'empreinte du module', () => {
+  const dir = tmp(), a = path.join(dir, 'a.rs'), b = path.join(dir, 'b.rs');
+  fs.writeFileSync(a, 'un');
+  fs.writeFileSync(b, 'deux');
+  const [x, y, none] = [moduleSource(undefined, a), moduleSource(undefined, b), moduleSource(undefined, path.join(dir, 'absent.rs'))];
+  assert.notEqual(x.id, y.id);
+  assert.equal(none.skin, null);
+  assert.ok(moduleSource().skin.toString().includes('pub(super) fn pieces'));
 });
