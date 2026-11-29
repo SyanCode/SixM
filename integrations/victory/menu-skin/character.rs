@@ -381,23 +381,28 @@ fn menu_open() -> bool {
     crate::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
 }
 
-/// Draws a frame has at least while the world is drawn (the title's screens: about ten; its loading: a few
-/// hundred; the world: thousands), and frames in a row of them that make the world drawn.
-const WORLD_DRAWS: u64 = 1500;
-const WORLD_FRAMES: u32 = 90;
+/// Draws a frame has at least once the title's screens are passed (its logos and title screen: about ten;
+/// its own loading screen: a few hundred; a scene or the world: more), and frames in a row of them.
+const WORLD_DRAWS: u64 = 250;
+const WORLD_FRAMES: u32 = 60;
 
-/// SixM's launch: once the world is drawn (not the title's screens nor its loading), the file
-/// `SIXM_READY_FILE` is written (SixM closes its loading screen) and `SIXM_AUTOSTART` goes to 0
-/// (the presses of A that passed the title's screens stop).
+/// SixM's launch: once the game draws scenes (its title's screens passed), the file `SIXM_READY_FILE` is
+/// written (SixM closes its loading screen) and `SIXM_AUTOSTART` goes to 0 (the presses of A that passed
+/// the title's screens stop, before they skip anything in a scene). Draws a frame are logged now and then,
+/// to tell from a run's log where a title stands.
 fn world_drawn() {
     static DONE: AtomicBool = AtomicBool::new(false);
     static LAST: AtomicU64 = AtomicU64::new(0);
     static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static FRAMES: AtomicU64 = AtomicU64::new(0);
     if DONE.load(Ordering::Relaxed) {
         return;
     }
     let ever = crate::list::draws_ever();
     let this_frame = ever.saturating_sub(LAST.swap(ever, Ordering::Relaxed));
+    if FRAMES.fetch_add(1, Ordering::Relaxed).is_multiple_of(150) {
+        tracing::info!(draws = this_frame, "SixM: draws in this frame (the title's screens passed from {WORLD_DRAWS} on)");
+    }
     let run = if this_frame >= WORLD_DRAWS {
         RUN.fetch_add(1, Ordering::Relaxed) + 1
     } else {
@@ -408,7 +413,7 @@ fn world_drawn() {
         return;
     }
     DONE.store(true, Ordering::Relaxed);
-    tracing::info!("SixM: the world is drawn");
+    tracing::info!("SixM: the title's screens are passed, scenes are drawn");
     // SAFETY: read by the input thread with std::env::var, as the menu's live settings are.
     unsafe { std::env::set_var("SIXM_AUTOSTART", "0") };
     if let Some(file) = std::env::var_os("SIXM_READY_FILE").filter(|f| !f.is_empty()) {

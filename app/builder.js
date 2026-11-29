@@ -125,15 +125,15 @@ export const MENU_EDITS = [
 ];
 
 /**
- * Passer l'écran titre (SIXM_AUTOSTART=1, option de SixM) : A est appuyé toutes les 1,5 s jusqu'à ce que le monde
- * soit dessiné (le module sixm_character remet SIXM_AUTOSTART à 0), quatre minutes au plus. La vraie manette garde
+ * Passer l'écran titre (SIXM_AUTOSTART=1, option de SixM) : A est appuyé toutes les 1,5 s jusqu'à ce que le jeu
+ * dessine des scènes (le module sixm_character remet SIXM_AUTOSTART à 0), trois minutes au plus. La vraie manette garde
  * la main sur tout le reste ; sans manette, une manette immobile tient sa place et reste, pour que le jeu n'en
  * voie pas disparaître une.
  */
 export const INPUT_EDITS = [
   ['            padtape::apply(&mut pads);\n', '            padtape::apply(&mut pads);\n            sixm_autostart(&mut pads);\n'],
-  ['/// The pads\' readings written to a file, and played back from one, for test\n', `/// SixM : à l'écran titre, A toutes les 1,5 s (un dixième de seconde) jusqu'au monde dessiné
-/// (\`SIXM_AUTOSTART=1\`, posé par SixM ; son module dans la couche le remet à 0), quatre minutes au plus.
+  ['/// The pads\' readings written to a file, and played back from one, for test\n', `/// SixM : à l'écran titre, A toutes les 1,5 s (un dixième de seconde) jusqu'à ce que le jeu dessine des scènes
+/// (\`SIXM_AUTOSTART=1\`, posé par SixM ; son module dans la couche le remet à 0), trois minutes au plus.
 /// Sans manette, une manette immobile tient la place 0 et y reste : le jeu n'en voit pas partir.
 fn sixm_autostart(pads: &mut [Option<PadState>; PADS]) {
     static BEGAN: std::sync::OnceLock<(Instant, bool)> = std::sync::OnceLock::new();
@@ -147,7 +147,7 @@ fn sixm_autostart(pads: &mut [Option<PadState>; PADS]) {
     let ms = began.elapsed().as_millis() as u64;
     if ON.load(Ordering::Relaxed) && ms >= CHECKED.load(Ordering::Relaxed) + 250 {
         CHECKED.store(ms, Ordering::Relaxed);
-        if ms > 240_000 || !std::env::var("SIXM_AUTOSTART").is_ok_and(|v| v == "1") {
+        if ms > 180_000 || !std::env::var("SIXM_AUTOSTART").is_ok_and(|v| v == "1") {
             ON.store(false, Ordering::Relaxed);
         }
     }
