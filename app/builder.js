@@ -82,6 +82,36 @@ export const MENU_EDITS = [
   ['        let (x, y) = if line.is_some() { (0, 0) } else ', '        let (x, y) = if line.is_some() { skin::corner(scale, (width - w, height - h)) } else '],
   ['            let part = D3D12_BOX { left: 0, top: 0, front: 0, right: w, bottom: h, back: 1 };\n            list.CopyTextureRegion(&to, x, y, 0, &from, Some(&part));\n',
     '            for (l, t, r, b) in skin::pieces(w, h, scale, line.is_some()) {\n                let part = D3D12_BOX { left: l, top: t, front: 0, right: r, bottom: b, back: 1 };\n                list.CopyTextureRegion(&to, x + l, y + t, 0, &from, Some(&part));\n            }\n'],
+  // Une ligne de plus avant « CLOSE » : les réglages que SixM recommande pour ce PC (SIXM_RECOMMENDED,
+  // hardware.js), enregistrés, puis le jeu relancé.
+  ['const ACTIONS: [&str; 5] =\n    ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "PRELOAD SHADERS (RESTARTS THE GAME)", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];\n',
+    'const ACTIONS: [&str; 6] = [\n    "SAVE AND RESTART NOW",\n    "SAVE FOR NEXT START",\n    "PRELOAD SHADERS (RESTARTS THE GAME)",\n    "RESET ALL TO PLAY DEFAULTS",\n    "SETTINGS FOR THIS PC (RESTARTS)",\n    "CLOSE",\n];\n'],
+  ['                    3 => self.reset(),\n', '                    3 => self.reset(),\n                    4 => self.recommended(),\n'],
+  ['    /// Removes the settings file: the launcher\'s own settings at the next start.\n',
+    `    /// SixM : les réglages qu'il recommande pour ce PC (\`SIXM_RECOMMENDED\`, \`NOM=valeur;...\`), enregistrés,
+    /// puis le jeu relancé pour qu'ils s'appliquent.
+    fn recommended(&mut self) {
+        let mut any = false;
+        for (var, value) in get("SIXM_RECOMMENDED").split(';').filter_map(|p| p.split_once('=')) {
+            if let Some(i) = ITEMS.iter().position(|item| item.var == var.trim()) {
+                self.values[i] = value.trim().to_owned();
+                if live(&ITEMS[i]) {
+                    self.apply_live(i);
+                }
+                any = true;
+            }
+        }
+        if !any {
+            self.note = "NO SETTINGS FROM SIXM: START THE GAME FROM SIXM".to_owned();
+            return;
+        }
+        if self.save() {
+            self.restart(false);
+        }
+    }
+
+    /// Removes the settings file: the launcher's own settings at the next start.
+`],
 ];
 
 /**

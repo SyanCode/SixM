@@ -21,6 +21,8 @@ const PAD: f32 = 28.0;
 const ROW: f32 = 30.0;
 const ROWS_TOP: f32 = 94.0;
 const MAX_ROWS: usize = 20;
+/// The menu's line SixM adds: the settings it recommends for this PC.
+const FOR_PC: &str = "SETTINGS FOR THIS PC (RESTARTS)";
 
 /// Whether the last picture was this one's (else the menu's own box, copied whole).
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -298,6 +300,22 @@ impl<T: Text> Painter<'_, T> {
         self.text.measure(face, s).0 / self.k
     }
 
+    /// `s`, cut with "…" to be `room` wide at most.
+    fn fit(&mut self, face: Face, s: &str, room: f32) -> String {
+        if self.width(face, s) <= room {
+            return s.to_owned();
+        }
+        let mut chars: Vec<char> = s.chars().collect();
+        while !chars.is_empty() {
+            chars.pop();
+            let cut = format!("{}…", chars.iter().collect::<String>().trim_end());
+            if self.width(face, &cut) <= room {
+                return cut;
+            }
+        }
+        String::new()
+    }
+
     /// Text from `x`, centred on `y`; its width.
     fn text(&mut self, face: Face, x: f32, y: f32, s: &str, c: Rgb) -> f32 {
         let (w, h) = self.text.measure(face, s);
@@ -426,6 +444,7 @@ fn fr(s: &str) -> String {
         "SAVE FOR NEXT START" => "Enregistrer pour le prochain lancement",
         "PRELOAD SHADERS (RESTARTS THE GAME)" => "Précompiler les shaders (redémarre le jeu)",
         "RESET ALL TO PLAY DEFAULTS" => "Tout réinitialiser",
+        "SETTINGS FOR THIS PC (RESTARTS)" => "Réglages adaptés à ce PC (redémarre le jeu)",
         "CLOSE" => "Fermer",
         // About the line picked.
         "MAKES EVERY SHADER AHEAD, THEN STARTS THE GAME AGAIN." => "Compile tous les shaders à l'avance, puis relance le jeu.",
@@ -443,6 +462,7 @@ fn fr(s: &str) -> String {
         "ENTER AGAIN: SAVE, CLOSE THE GAME AND PRELOAD" => "Entrée à nouveau : enregistrer, fermer le jeu et précompiler",
         "SAVED. START THE LAUNCHER AGAIN YOURSELF" => "Enregistré : relancez le jeu vous-même",
         "SAVED, BUT THE RESTART FAILED" => "Enregistré, mais le redémarrage a échoué",
+        "NO SETTINGS FROM SIXM: START THE GAME FROM SIXM" => "Aucune recommandation : lancez le jeu depuis SixM",
         "RESET. PLAY DEFAULTS AT THE NEXT START" => "Réinitialisé : réglages par défaut au prochain lancement",
         _ => "",
     };
@@ -493,7 +513,16 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
         return None;
     }
     let rows: Vec<Row<'_>> = lines[3..n - 6].iter().map(|l| row(l)).collect();
-    let about: Vec<&str> = lines[n - 5..n - 2].iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let mut about: Vec<String> = lines[n - 5..n - 2].iter().map(|l| l.trim()).filter(|l| !l.is_empty()).map(fr).collect();
+    // The line SixM adds (settings for this PC): what SixM found on this PC and chose (`SIXM_PC`).
+    let for_pc = rows.iter().any(|r| matches!(r, Row::Action { picked: true, label: FOR_PC }));
+    if for_pc && about.is_empty() {
+        let pc = std::env::var("SIXM_PC").unwrap_or_default();
+        about = pc.split('|').map(str::trim).filter(|l| !l.is_empty()).take(3).map(str::to_owned).collect();
+        if about.is_empty() {
+            about.push("Lancez le jeu depuis SixM pour qu'il choisisse les réglages de ce PC.".to_owned());
+        }
+    }
     let (note, link) = (lines[n - 2].trim(), lines[n - 1].trim());
     let (w, h) = (PANEL.0 as f32, PANEL.1 as f32);
 
@@ -557,6 +586,7 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
                 let ink = match label {
                     "SAVE AND RESTART NOW" => ACCENT,
                     "RESET ALL TO PLAY DEFAULTS" => DANGER,
+                    FOR_PC => LIVE,
                     _ if picked => TEXT,
                     _ => LABEL,
                 };
@@ -590,7 +620,8 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
         let gap = 22.0;
         let start = (it + ib) / 2.0 - gap * (about.len() as f32 - 1.0) / 2.0;
         for (i, l) in about.iter().enumerate() {
-            p.text(Face::Small, PAD + 18.0, start + i as f32 * gap, &fr(l), LABEL);
+            let line = p.fit(Face::Small, l, w - 2.0 * PAD - 32.0);
+            p.text(Face::Small, PAD + 18.0, start + i as f32 * gap, &line, LABEL);
         }
     } else {
         let y = (it + ib) / 2.0;

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { queryServer } from '../client/address.js';
 import { linkSupported, pickPath, startLink } from '../client/link.js';
 import { isExe, VictoryBuilder } from './builder.js';
+import { detect, menuEnv, summary } from './hardware.js';
 import { Hosts, lanAddress } from './hosts.js';
 import { Discovery, fetchDirectories } from './discovery.js';
 import { cleanOptions, customPort, findOptions, isRepo, portArgs, portEnv, PORTS } from './ports.js';
@@ -88,11 +89,15 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     foundCache.set(port.id, { at: Date.now(), value });
     return value;
   };
+  // Ce PC, lu une fois en arrière-plan : réglages adaptés de VIctory-NVIDIA, et la ligne du menu F1 qui les remet.
+  let pc = null;
+  detect().then((value) => { pc = value; }, () => {});
   const launchEnv = () => ({
     ...portEnv(portOf(settings.value.port), settings.value.portOptions[settings.value.port], found(settings.value.port, true)),
+    ...menuEnv(pc),
     ...(settings.value.scanner && { SIXM_SCANNER: '1' }), // lu par le module SixM au lancement du jeu
   });
-  const launchArgs = (exe, console) => portArgs(portOf(settings.value.port), settings.value.portOptions[settings.value.port], exe, console);
+  const launchArgs = (exe, console) => portArgs(portOf(settings.value.port), settings.value.portOptions[settings.value.port], exe, console, pc);
   const victory = current();
   if (!victoryValid() && victory.supported) {
     const known = victory.installed();
@@ -159,7 +164,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
         const b = p.custom && !isRepo(p.repo) ? null : builder(p.id);
         return {
           id: p.id, name: p.name, author: p.author, url: p.url, repo: p.repo, description: p.description, tags: p.tags, custom: !!p.custom,
-          pinned: p.pinned, options: p.options.map(({ on, off, env, find, ...o }) => o), values: cleanOptions(p, settings.value.portOptions[p.id]),
+          pinned: p.pinned, options: p.options.map(({ on, off, env, find, ...o }) => (o.id === 'auto' && pc ? { ...o, description: `${o.description} Ce PC : ${summary(pc)}` } : o)), values: cleanOptions(p, settings.value.portOptions[p.id]),
           found: found(p.id), fetch: Object.keys(p.fetch ?? {}),
           installed: b?.installed() ?? null, status: b?.status ?? 'idle',
         };

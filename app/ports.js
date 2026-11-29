@@ -1,4 +1,5 @@
 import { PINNED, REPO } from './builder.js';
+import { recommend } from './hardware.js';
 
 /**
  * Projets de portage que SixM sait installer : même structure que VIctory (apps/victory, GPL-3),
@@ -10,8 +11,8 @@ import { PINNED, REPO } from './builder.js';
  *   path   : le chemin dans `env` ; vide, celui que SixM a trouvé seul si l'option a `find`
  *            ({ kind, file } : voir sdks.js), sinon rien
  * fetch : bibliothèques que le portage sait télécharger lui-même (arguments de son victory.exe).
- * launch(valeurs, exe, console) : arguments de victory.exe quand le portage a son propre lanceur (sinon
- *   `run <exe> --execute --console <console>`).
+ * launch(valeurs, exe, console, pc) : arguments de victory.exe quand le portage a son propre lanceur (sinon
+ *   `run <exe> --execute --console <console>`) ; pc : ce PC (hardware.js), ou null s'il n'est pas encore connu.
  */
 export const PORTS = [
   {
@@ -98,11 +99,26 @@ export const PORTS = [
     // Lancé par sa propre commande `play`, comme sans SixM : ses réglages (priorités, textures, DLSS, menu F1)
     // sont ceux de sa version, sans copie à tenir à jour. Elle garde VICTORY_STREAMLINE_DIR et VICTORY_FIDELITYFX_DIR.
     env: {},
-    launch: (v, exe, console) => [
-      'play', exe, ...(console === 'series-s' ? ['--series-s'] : []), '--res', v.native1440p ? '1440' : '4k',
-      '--dlss', v.dlss ? v.dlssMode : 'off', ...(v.frameGen ? [] : ['--no-framegen-ready']), '--fps', v.fps,
-    ],
+    // Réglages adaptés : ceux que hardware.js recommande pour ce PC, à la place des cinq suivants. Ce que le
+    // menu F1 a enregistré passe toujours avant ; sa ligne « Réglages adaptés à ce PC » y remet ceux-ci.
+    launch: (v, exe, console, pc) => {
+      const r = v.auto && pc ? recommend(pc) : null;
+      if (r) {
+        return [
+          'play', exe, ...(console === 'series-s' || r.console === 'series-s' ? ['--series-s'] : []), '--res', r.res, '--dlss', r.dlss,
+          ...(r.framegen ? ['--framegen', String(r.framegen)] : []), '--fps', r.fps,
+        ];
+      }
+      return [
+        'play', exe, ...(console === 'series-s' ? ['--series-s'] : []), '--res', v.native1440p ? '1440' : '4k',
+        '--dlss', v.dlss ? v.dlssMode : 'off', ...(v.frameGen ? [] : ['--no-framegen-ready']), '--fps', v.fps,
+      ];
+    },
     options: [
+      {
+        id: 'auto', type: 'bool', label: 'Réglages adaptés à ce PC', default: true,
+        description: 'SixM choisit image, DLSS, génération d\'images et limite d\'images/s selon la carte graphique et la RAM, pour que le jeu reste jouable. Désactivé : les réglages ci-dessous.',
+      },
       {
         id: 'native1440p', type: 'bool', label: 'Image en 2560×1440', default: true,
         description: 'Profil Series X : image et scène en 1440p. Désactivé, la sortie d\'origine en 3840×2160.',
@@ -164,8 +180,8 @@ export function cleanOptions(port, values = {}) {
 }
 
 /** Arguments de victory.exe pour lancer `exe` avec ce portage et ces options. */
-export function portArgs(port, values, exe, console) {
-  return port.launch ? port.launch(cleanOptions(port, values), exe, console) : ['run', exe, '--execute', '--console', console];
+export function portArgs(port, values, exe, console, pc = null) {
+  return port.launch ? port.launch(cleanOptions(port, values), exe, console, pc) : ['run', exe, '--execute', '--console', console];
 }
 
 /**
