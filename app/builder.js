@@ -128,11 +128,84 @@ export const MENU_EDITS = [
 export const LIB_EDITS = [
   ['#[cfg(windows)]\nmod draw;\n', '#[cfg(windows)]\nmod draw;\n// SixM : le personnage du joueur repéré et masqué (sixm_character.rs).\n#[cfg(windows)]\nmod sixm_character;\n'],
 ];
+const SNAP_METHOD = `    /// SixM : un dessin décrit pour la capture (crate::sixm_character), un objet JSON : pipeline, entrées, tampons
+    /// de sommets, premiers indices et sommets, tampons de constantes lus par ses shaders.
+    fn sixm_snap(&self, kind: &str, count: u32, first: u32, instances: u32, part: Option<(u64, bool)>) -> String {
+        use crate::sixm_character::hex;
+        let read = |address: u64, size: usize| {
+            let mut buf = vec![0u8; size];
+            (address != 0 && crate::host::read_into(address as *const u8, &mut buf)).then(|| hex(&buf))
+        };
+        let p = crate::pipeline::host_pipeline(self.pipeline as This);
+        let name = p.map_or(String::new(), |p| p.name.replace(['"', '\\\\'], ""));
+        let stages: Vec<String> = p.map(|p| p.stages.iter().map(|s| format!("\\"{}\\"", s.shader.hash)).collect()).unwrap_or_default();
+        let inputs: Vec<String> = p
+            .map(|p| p.inputs.iter().map(|i| format!("[{},{},{},{}]", i.slot, i.offset, i.format, u8::from(i.per_instance))).collect())
+            .unwrap_or_default();
+        let mut vertices = Vec::new();
+        for (slot, v) in self.vertex.iter().enumerate().filter(|(_, v)| v.address != 0 && v.stride != 0) {
+            let bytes = (v.stride as usize * 4).min(v.size as usize).min(512);
+            vertices.push(format!("{{\\"slot\\":{slot},\\"stride\\":{},\\"size\\":{},\\"first\\":\\"{}\\"}}", v.stride, v.size, read(v.address, bytes).unwrap_or_default()));
+        }
+        let index_size: u64 = if self.index.format == 42 { 4 } else { 2 };
+        let indices = if kind == "indexed" { read(self.index.address + u64::from(first) * index_size, (index_size * 24) as usize).unwrap_or_default() } else { String::new() };
+        // Les tampons de constantes : entiers pour les pièces cochées (os), 512 octets sinon.
+        let whole = part.is_some_and(|p| p.1);
+        let mut buffers = Vec::new();
+        if let Some(p) = p {
+            for stage in &p.stages {
+                for u in &stage.translated().used {
+                    if u.kind != ResourceType::Cbv {
+                        continue;
+                    }
+                    let at = match (u.root, self.graphics.get(usize::from(u.slot))) {
+                        (RootType::Table, Some(Root::Table(table))) => match crate::descriptor::view(table + u64::from(u.table_offset_dwords) * 4) {
+                            Some(View::Constant(address, size)) => Some((address, size)),
+                            _ => None,
+                        },
+                        (_, Some(Root::View(address))) => Some((*address, 4096)),
+                        _ => None,
+                    };
+                    if let Some((address, size)) = at {
+                        let bytes = (size as usize).min(if whole { 16384 } else { 512 });
+                        buffers.push(format!(
+                            "{{\\"stage\\":\\"{}\\",\\"slot\\":{},\\"offset\\":{},\\"size\\":{size},\\"data\\":\\"{}\\"}}",
+                            stage.shader.hash, u.slot, u.table_offset_dwords, read(address, bytes).unwrap_or_default()
+                        ));
+                    }
+                }
+            }
+        }
+        let constants: Vec<String> = self.graphics.iter().enumerate().filter_map(|(i, r)| match r {
+            Root::Constants(v) => Some(format!("{{\\"slot\\":{i},\\"words\\":{v:?}}}")),
+            _ => None,
+        }).collect();
+        let viewport = self.viewports.first().map_or(String::new(), |v| format!("[{},{},{},{}]", v.TopLeftX, v.TopLeftY, v.Width, v.Height));
+        format!(
+            "{{\\"kind\\":\\"{kind}\\",\\"count\\":{count},\\"instances\\":{instances},\\"part\\":\\"{}\\",\\"ticked\\":{},\\"pipeline\\":\\"{name}\\",\\"shaders\\":[{}],\\"targets\\":{},\\"depth\\":{},\\"viewport\\":[{viewport}],\\"topology\\":{},\\"inputs\\":[{}],\\"index_format\\":{},\\"indices\\":\\"{indices}\\",\\"vertices\\":[{}],\\"buffers\\":[{}],\\"constants\\":[{}]}}",
+            part.map_or(String::new(), |p| format!("{:016x}", p.0)),
+            part.is_some_and(|p| p.1),
+            stages.join(","),
+            self.targets.len(),
+            self.depth != 0,
+            self.topology,
+            inputs.join(","),
+            self.index.format,
+            vertices.join(","),
+            buffers.join(","),
+            constants.join(",")
+        )
+    }
+
+`;
 export const DRAW_EDITS = [
   ['        if lost {\n            once!("indexed rectangles not drawn");\n        }\n',
-    '        if lost {\n            once!("indexed rectangles not drawn");\n        }\n        // SixM : le personnage du joueur, masqué (crate::sixm_character).\n        if crate::sixm_character::skip_indexed(self.index.address, first, indices, self.index.format, self.depth != 0) {\n            return;\n        }\n'],
+    '        if lost {\n            once!("indexed rectangles not drawn");\n        }\n        // SixM : la capture, puis le personnage du joueur, masqué (crate::sixm_character).\n        if crate::sixm_character::snapping() && self.depth != 0 && indices >= 300 {\n            let part = crate::sixm_character::snap_part(self.index.address, first, indices, self.index.format);\n            crate::sixm_character::snap(self.sixm_snap("indexed", indices, first, instances, part));\n        }\n        if crate::sixm_character::skip_indexed(self.index.address, first, indices, self.index.format, self.depth != 0) {\n            return;\n        }\n'],
+  ['    pub(crate) fn draw_indexed(\n', SNAP_METHOD + '    pub(crate) fn draw_indexed(\n'],
+  ['        let ready = self.prepare(list, false);\n',
+    '        if crate::sixm_character::snapping() && self.depth != 0 && vertices >= 300 {\n            crate::sixm_character::snap(self.sixm_snap("draw", vertices, first, instances, None));\n        }\n        let ready = self.prepare(list, false);\n'],
   ['        let ran = mesh_test() != 1\n            && mesh_kept(self.pipeline)\n',
-    '        // SixM : le personnage du joueur, masqué (crate::sixm_character).\n        if crate::sixm_character::skip_mesh(crate::pipeline::host_pipeline(self.pipeline as This).map(|p| p.name.as_str()), x, self.depth != 0) {\n            return;\n        }\n        let ran = mesh_test() != 1\n            && mesh_kept(self.pipeline)\n'],
+    '        // SixM : la capture, puis le personnage du joueur, masqué (crate::sixm_character).\n        if crate::sixm_character::snapping() && self.depth != 0 {\n            let name = crate::pipeline::host_pipeline(self.pipeline as This).map_or("", |p| p.name.as_str());\n            let part = crate::sixm_character::snap_mesh(name, x);\n            crate::sixm_character::snap(self.sixm_snap("mesh", x, 0, 1, Some(part)));\n        }\n        if crate::sixm_character::skip_mesh(crate::pipeline::host_pipeline(self.pipeline as This).map(|p| p.name.as_str()), x, self.depth != 0) {\n            return;\n        }\n        let ran = mesh_test() != 1\n            && mesh_kept(self.pipeline)\n'],
 ];
 
 /**

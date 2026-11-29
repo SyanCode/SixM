@@ -15,6 +15,13 @@
 //! ticks those whose picking makes the character vanish, and saves. Then they stay hidden while
 //! "Masquer le personnage" is on, in every run, until the game changes the mesh (another outfit).
 //!
+//! Capture ("Capturer pour SixM"): three seconds after the line is chosen (the menu closed, the camera on
+//! the character), every draw into a depth target of one frame is written to `sixm-capture-<seconds>.jsonl`
+//! beside the settings: pipeline, input layout, vertex views, the first indices and vertices, the constant
+//! buffers its shaders read, and whether it is a part the player ticked. It is what SixM needs to learn
+//! how the title draws its characters (where their bones, position and the camera are), on the way to a
+//! character of the player's choice drawn by the game itself.
+//!
 //! Saved in `SIXM_CHARACTER_FILE` (SixM sets it), else `sixm-character.txt` beside the menu's
 //! settings: `hide=1`, `parts=<hex>,...`, `model=`, `scale=` (percent), `color=`. SixM reads the
 //! model, scale and colour (the avatar others see).
@@ -44,6 +51,12 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static PREVIEW: AtomicU64 = AtomicU64::new(0);
 /// The page is shown.
 static PAGE: AtomicBool = AtomicBool::new(false);
+/// The frame the capture writes down (`u64::MAX`: none), and what it wrote so far.
+static SNAP_FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
+static SNAP: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Seconds between the capture's line and the frame written down.
+const SNAP_DELAY: Duration = Duration::from_secs(3);
+const SNAP_MAX: usize = 8000;
 
 #[derive(Clone, Copy)]
 struct Seen {
@@ -68,6 +81,8 @@ struct Character {
     /// Hashes of index ranges already read: (address, first, count) → hash; emptied now and then.
     cache: HashMap<(u64, u32, u32), u64>,
     cache_frame: u64,
+    /// The capture asked: when, and the frame it writes down once chosen.
+    snap: Option<(Instant, Option<u64>)>,
     at: usize,
     note: String,
 }
@@ -250,21 +265,75 @@ pub(crate) fn skip_indexed(address: u64, first: u32, count: u32, format: u32, de
         c.cache.clear();
         c.cache_frame = frame;
     }
-    let key = match c.cache.get(&(address, first, count)) {
-        Some(&k) => k,
-        None => {
-            let mut sample = vec![0u8; SAMPLE.min(count as usize) * size as usize];
-            let Some(from) = address.checked_add(u64::from(first) * size) else { return false };
-            if !crate::host::read_into(from as *const u8, &mut sample) {
-                return false;
-            }
-            let k = hash(&[&sample, &count.to_le_bytes()]);
-            c.cache.insert((address, first, count), k);
-            k
-        }
-    };
+    let Some(key) = c.key(address, first, count, size) else { return false };
     c.seen(key, count / 3, false);
     c.hidden(key)
+}
+
+impl Character {
+    /// The part an index range draws (`size`: bytes an index), read once and kept a while.
+    fn key(&mut self, address: u64, first: u32, count: u32, size: u64) -> Option<u64> {
+        if let Some(&k) = self.cache.get(&(address, first, count)) {
+            return Some(k);
+        }
+        let mut sample = vec![0u8; SAMPLE.min(count as usize) * size as usize];
+        let from = address.checked_add(u64::from(first) * size)?;
+        if !crate::host::read_into(from as *const u8, &mut sample) {
+            return None;
+        }
+        let k = hash(&[&sample, &count.to_le_bytes()]);
+        self.cache.insert((address, first, count), k);
+        Some(k)
+    }
+}
+
+/// During the capture's frame: whether draws are written down.
+pub(crate) fn snapping() -> bool {
+    SNAP_FRAME.load(Ordering::Relaxed) == crate::frame::current()
+}
+
+/// A part's key and whether the player ticked it, for the capture (indexed draws).
+pub(crate) fn snap_part(address: u64, first: u32, count: u32, format: u32) -> Option<(u64, bool)> {
+    let mut c = lock();
+    let key = c.key(address, first, count, if format == 42 { 4 } else { 2 })?;
+    Some((key, c.parts.binary_search(&key).is_ok()))
+}
+
+/// Whether a mesh dispatch is a part the player ticked, and its key.
+pub(crate) fn snap_mesh(pipeline: &str, groups: u32) -> (u64, bool) {
+    let key = hash(&[pipeline.as_bytes(), &groups.to_le_bytes(), b"mesh"]);
+    (key, lock().parts.binary_search(&key).is_ok())
+}
+
+/// A draw written down by the capture (one JSON object).
+pub(crate) fn snap(line: String) {
+    let mut lines = SNAP.lock().unwrap_or_else(|e| e.into_inner());
+    if lines.len() < SNAP_MAX {
+        lines.push(line);
+    }
+}
+
+/// Bytes as hexadecimal digits, for the capture.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Writes the capture down: the file's name, or why not.
+fn write_snap(frame: u64) -> Result<(String, usize), String> {
+    let lines = std::mem::take(&mut *SNAP.lock().unwrap_or_else(|e| e.into_inner()));
+    let dir = file().and_then(|f| f.parent().map(std::path::Path::to_path_buf)).ok_or("aucun dossier")?;
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let name = format!("sixm-capture-{seconds}.jsonl");
+    let head = format!(
+        "{{\"sixm_capture\":1,\"frame\":{frame},\"draws\":{},\"parts\":[{}],\"models\":\"{}\"}}",
+        lines.len(),
+        lock().parts.iter().map(|p| format!("\"{p:016x}\"")).collect::<Vec<_>>().join(","),
+        std::env::var("SIXM_MODELS").unwrap_or_default().replace(['"', '\\'], "")
+    );
+    let _ = std::fs::create_dir_all(&dir);
+    std::fs::write(dir.join(&name), format!("{head}\n{}\n", lines.join("\n"))).map_err(|e| e.to_string())?;
+    tracing::info!(file = %dir.join(&name).display(), draws = lines.len(), "SixM: capture written");
+    Ok((name, lines.len()))
 }
 
 /// A mesh dispatch of `groups` groups with the pipeline named `pipeline`: whether to leave it out.
@@ -314,6 +383,38 @@ pub(crate) fn tick() -> bool {
     let tab = tab_pressed();
     let mut c = lock();
     let mut again = false;
+    if let Some((asked, target)) = c.snap {
+        match target {
+            None if asked.elapsed() >= SNAP_DELAY => {
+                let frame = crate::frame::current() + 1;
+                SNAP.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                SNAP_FRAME.store(frame, Ordering::Relaxed);
+                c.snap = Some((asked, Some(frame)));
+            }
+            Some(frame) if crate::frame::current() > frame => {
+                SNAP_FRAME.store(u64::MAX, Ordering::Relaxed);
+                c.snap = None;
+                drop(c);
+                let result = write_snap(frame);
+                let mut c = lock();
+                c.note = match result {
+                    Ok((name, n)) => format!("Capture : {name} ({n} dessins), à envoyer à SixM"),
+                    Err(e) => format!("Capture non enregistrée : {e}"),
+                };
+                PAGE.store(true, Ordering::Relaxed);
+                crate::SETTINGS_MENU_OPEN.store(true, Ordering::Relaxed);
+                return true;
+            }
+            // Ten seconds without a frame: given up.
+            _ if asked.elapsed() > SNAP_DELAY + Duration::from_secs(10) => {
+                SNAP_FRAME.store(u64::MAX, Ordering::Relaxed);
+                c.snap = None;
+                c.note = "Capture abandonnée : le jeu n'a pas dessiné".to_owned();
+            }
+            _ => {}
+        }
+        return true;
+    }
     if let Some((began, _, shown, _)) = &mut c.capture {
         let left = CAPTURE.saturating_sub(began.elapsed()).as_secs();
         if *shown != left {
@@ -361,6 +462,10 @@ pub(crate) fn aside() -> bool {
 /// The line at the top of the picture while the menu is closed (a capture): `SIXM ` and its text.
 pub(crate) fn banner() -> Option<String> {
     let c = lock();
+    if let Some((asked, _)) = c.snap {
+        let left = SNAP_DELAY.saturating_sub(asked.elapsed()).as_secs() + 1;
+        return Some(format!("SIXM Capture pour SixM dans {left} s : la caméra sur votre personnage"));
+    }
     let (began, ..) = c.capture.as_ref()?;
     let left = CAPTURE.saturating_sub(began.elapsed()).as_secs() + 1;
     Some(format!("SIXM Repérage du personnage : marchez et tournez la caméra. Encore {left} s"))
@@ -395,6 +500,7 @@ pub(crate) struct View {
 enum Line {
     Hide,
     Find,
+    Snap,
     Model,
     Scale,
     Colour,
@@ -411,7 +517,7 @@ fn page_lines(c: &Character) -> Vec<Line> {
         out.extend([Line::Save, Line::Cancel]);
         return out;
     }
-    let mut out = vec![Line::Hide, Line::Find, Line::Model, Line::Scale, Line::Colour];
+    let mut out = vec![Line::Hide, Line::Find, Line::Snap, Line::Model, Line::Scale, Line::Colour];
     if !c.parts.is_empty() {
         out.push(Line::Forget);
     }
@@ -432,6 +538,7 @@ pub(crate) fn view() -> View {
             let (label, value, ticked, tone) = match *l {
                 Line::Hide => ("Masquer le personnage du jeu".to_owned(), Some(onoff(c.hide)), None, 0),
                 Line::Find => (format!("Repérer mon personnage ({} s)", CAPTURE.as_secs()), None, None, 1),
+                Line::Snap => ("Capturer pour SixM (modèle 3D dans le jeu)".to_owned(), None, None, 1),
                 Line::Model => ("Modèle 3D (vu par les autres joueurs)".to_owned(), Some(if c.model.is_empty() { models()[0].clone() } else { c.model.clone() }), None, 0),
                 Line::Scale => ("Taille".to_owned(), Some(format!("{} %", c.scale)), None, 0),
                 Line::Colour => ("Couleur".to_owned(), Some(COLOURS[c.color].1.to_owned()), None, 0),
@@ -460,6 +567,11 @@ pub(crate) fn view() -> View {
                 "Le menu se ferme : marchez et tournez la caméra pendant le repérage.".to_owned(),
                 "Ce qui est dessiné tout le temps devient candidat ; vous cochez ensuite".to_owned(),
                 "les pièces qui font disparaître votre personnage.".to_owned(),
+            ],
+            Some(Line::Snap) => vec![
+                "Enregistre une image du jeu dans un fichier : comment il dessine son personnage".to_owned(),
+                "(os, position, caméra). Repérez d'abord le personnage, placez la caméra sur lui,".to_owned(),
+                "puis envoyez le fichier : c'est l'étape vers un modèle 3D dessiné par le jeu.".to_owned(),
             ],
             Some(Line::Hide) if c.parts.is_empty() => vec!["Aucune pièce repérée : lancez d'abord « Repérer mon personnage ».".to_owned()],
             Some(Line::Model | Line::Scale | Line::Colour) => vec![
@@ -522,6 +634,12 @@ pub(crate) fn key(vk: u16) -> bool {
         (VK_RETURN, Line::Find) => {
             c.review.clear();
             c.capture = Some((Instant::now(), crate::frame::current(), u64::MAX, HashMap::new()));
+            c.note.clear();
+            PAGE.store(false, Ordering::Relaxed);
+            crate::SETTINGS_MENU_OPEN.store(false, Ordering::Relaxed);
+        }
+        (VK_RETURN, Line::Snap) => {
+            c.snap = Some((Instant::now(), None));
             c.note.clear();
             PAGE.store(false, Ordering::Relaxed);
             crate::SETTINGS_MENU_OPEN.store(false, Ordering::Relaxed);
