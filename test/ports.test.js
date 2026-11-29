@@ -35,7 +35,8 @@ test('options de lancement : variables d\'environnement du portage', () => {
   assert.equal(portEnv(teq, { kbm: false, rawViews: true }).VICTORY_KBM_NATIVE, '0');
   const nv = PORTS.find((p) => p.id === 'victory-nvidia');
   // Lancé par son propre `play`, comme sans SixM : ses réglages, aucune variable copiée.
-  assert.deepEqual(portEnv(nv, {}), {});
+  assert.deepEqual(portEnv(nv, {}), { SIXM_AUTOSTART: '1' }, 'écran titre passé par défaut (variable SixM : play la garde)');
+  assert.deepEqual(portEnv(nv, { skipTitle: false }), {});
   const FULL = ['--set', 'VICTORY_FULLSCREEN=1'];
   assert.deepEqual(portArgs(nv, {}, 'D:\\Jeu\\game.exe', 'series-x'), ['play', 'D:\\Jeu\\game.exe', '--res', '1440', '--dlss', 'quality', '--fps', '1000', ...FULL]);
   assert.deepEqual(portArgs(nv, { dlss: false, frameGen: false, native1440p: false, fps: '60', dlssMode: 'ultra', fullscreen: false }, 'g.exe', 'series-s'),
@@ -44,7 +45,7 @@ test('options de lancement : variables d\'environnement du portage', () => {
   assert.deepEqual(portArgs(nv, {}, 'g.exe', 'series-x', null, { firstRun: true }).slice(-3), [...FULL, '--preload'], 'shaders préparés au premier lancement');
   assert.ok(!portArgs(nv, { preload: false }, 'g.exe', 'series-x', null, { firstRun: true }).includes('--preload'));
   assert.equal(portArgs(nv, { dlssMode: 'balanced' }, 'g.exe', 'series-x')[5], 'balanced');
-  assert.deepEqual(portEnv(nv, { streamline: 'D:\\SL' }), { VICTORY_STREAMLINE_DIR: 'D:\\SL' }, 'les dossiers passent, play les garde');
+  assert.deepEqual(portEnv(nv, { streamline: 'D:\\SL', skipTitle: false }), { VICTORY_STREAMLINE_DIR: 'D:\\SL' }, 'les dossiers passent, play les garde');
   assert.deepEqual(portArgs(PORTS[0], {}, 'g.exe', 'series-x'), ['run', 'g.exe', '--execute', '--console', 'series-x'], 'les autres : run');
   assert.equal(customPort({ repo: 'https://github.com/a/b', commit: 'x' }).pinned, null, 'sans commit : le dernier publié');
 });

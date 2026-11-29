@@ -31,7 +31,9 @@ static class Program
         // Rendu seul, sans fenêtre ni appel à Windows : marche aussi sous Mono.
         if (args.Length == 3 && args[0] == "--render-menu") return RenderMenu(args[1], args[2]);
         if (args.Length == 3 && args[0] == "--render-scene") return RenderScene(args[1], args[2]);
+        if (args.Length == 4 && args[0] == "--render-loading") return Loading.Render(args[1], args[2], double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture));
         Native.SetProcessDPIAware();
+        if (args.Length == 2 && args[0] == "--loading") return Loading.Run(args[1]);
         Application.EnableVisualStyles();
         // Programme sans console : Console.OutputEncoding échouerait, on ouvre les flux nous-mêmes.
         Out = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
@@ -1508,6 +1510,318 @@ sealed class ChatBox : Form
         Native.ForceForeground(Handle, window);
         Activate();
         box.Focus();
+    }
+}
+
+/// L'écran de chargement de SixM (--loading <fichier>) : plein écran au-dessus du jeu pendant qu'il se prépare.
+/// SixM écrit son état dans le fichier (JSON : step, title, detail, progress de 0 à 1 ou null, server, done, pid) ;
+/// l'écran le relit quatre fois par seconde, s'efface quand done est vrai, puis rend la main à la fenêtre du jeu.
+/// Échap le ferme tout de suite.
+static class Loading
+{
+    public sealed class State
+    {
+        public int Step; public string Title = "Lancement", Detail = "", Server = ""; public double Progress = -1; public bool Done; public int Pid;
+    }
+
+    static readonly string[] Steps = { "Lancement", "Shaders", "Pipelines", "Écran titre", "Monde" };
+    static readonly string[] Tips = {
+        "F1 en jeu : les réglages, l'onglet Personnage (Tab) et les réglages adaptés à ce PC.",
+        "M ou F7 en ligne : le menu du serveur, votre argent, votre avatar.",
+        "F8 pour écrire dans le chat, F9 pour masquer la surcouche.",
+        "La préparation des shaders n'a lieu qu'une fois par version : les lancements suivants sont plus rapides.",
+        "Échap ferme cet écran si vous voulez voir le jeu se charger.",
+        "Votre argent en ligne est gardé d'une partie à l'autre, sur chaque serveur.",
+    };
+
+    public static State Read(string file)
+    {
+        State st = new State();
+        try
+        {
+            Dictionary<string, object> m = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file, Encoding.UTF8));
+            object v;
+            if (m.TryGetValue("step", out v) && v is int) st.Step = Math.Max(0, Math.Min(Steps.Length - 1, (int)v));
+            if (m.TryGetValue("title", out v) && v is string) st.Title = Clip((string)v, 60);
+            if (m.TryGetValue("detail", out v) && v is string) st.Detail = Clip((string)v, 90);
+            if (m.TryGetValue("server", out v) && v is string) st.Server = Clip((string)v, 48);
+            if (m.TryGetValue("progress", out v) && v != null) st.Progress = Math.Max(0, Math.Min(1, Convert.ToDouble(v)));
+            if (m.TryGetValue("done", out v) && v is bool) st.Done = (bool)v;
+            if (m.TryGetValue("pid", out v) && v is int) st.Pid = (int)v;
+        }
+        catch (Exception) { st.Detail = ""; }
+        return st;
+    }
+
+    static string Clip(string s, int n) { return s.Length > n ? s.Substring(0, n) : s; }
+
+    public static int Run(string file)
+    {
+        Form f = new LoadingForm(file);
+        Application.Run(f);
+        return 0;
+    }
+
+    /// Pour les essais et les captures : l'écran d'un état donné, à t secondes, dans un PNG 1920×1080.
+    public static int Render(string json, string png, double t)
+    {
+        string tmp = Path.GetTempFileName();
+        File.WriteAllText(tmp, File.ReadAllText(json));
+        State st = Read(tmp);
+        File.Delete(tmp);
+        using (Bitmap b = new Bitmap(1920, 1080))
+        using (Graphics g = Graphics.FromImage(b))
+        {
+            Draw(g, 1920, 1080, st, t, st.Progress < 0 ? 0 : st.Progress);
+            b.Save(png, ImageFormat.Png);
+        }
+        return 0;
+    }
+
+    static readonly Color Accent = Color.FromArgb(118, 185, 0);
+    static readonly Color Ink = Color.FromArgb(242, 244, 248);
+    static readonly Color Muted = Color.FromArgb(150, 158, 176);
+
+    static GraphicsPath Round(RectangleF r, float rad)
+    {
+        GraphicsPath p = new GraphicsPath();
+        float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+        if (d <= 0) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    /// Un halo doux : des disques de plus en plus petits, à peine opaques chacun.
+    static void Glow(Graphics g, float cx, float cy, float r, Color c)
+    {
+        const int Layers = 18;
+        for (int i = 0; i < Layers; i++)
+        {
+            float rr = r * (1 - i / (float)Layers);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(Math.Max(1, c.A / Layers), c)))
+                g.FillEllipse(b, cx - rr, cy - rr, rr * 2, rr * 2);
+        }
+    }
+
+    /// shown : la barre affichée (elle rejoint la vraie progression en douceur).
+    /// Le fond : dégradé et halos qui dérivent lentement (dessiné en petit puis agrandi : il est flou).
+    public static void Background(Graphics g, int w, int h, double t)
+    {
+        float k = h / 1080f;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (LinearGradientBrush bg = new LinearGradientBrush(new Rectangle(0, 0, w, h), Color.FromArgb(14, 16, 22), Color.FromArgb(6, 7, 10), 90f))
+            g.FillRectangle(bg, 0, 0, w, h);
+        Glow(g, w * (0.25f + 0.08f * (float)Math.Sin(t * 0.21)), h * (0.35f + 0.06f * (float)Math.Cos(t * 0.17)), 620 * k, Color.FromArgb(70, 118, 185, 0));
+        Glow(g, w * (0.78f + 0.06f * (float)Math.Cos(t * 0.13)), h * (0.62f + 0.07f * (float)Math.Sin(t * 0.19)), 700 * k, Color.FromArgb(55, 79, 195, 247));
+        Glow(g, w * (0.55f + 0.1f * (float)Math.Sin(t * 0.09 + 2)), h * (0.15f), 480 * k, Color.FromArgb(35, 245, 166, 35));
+    }
+
+    /// back : le fond déjà dessiné (null : dessiné ici).
+    public static void Draw(Graphics g, int w, int h, State st, double t, double shown, Image back = null)
+    {
+        float k = h / 1080f;
+        if (back != null)
+        {
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.DrawImage(back, 0, 0, w, h);
+        }
+        else Background(g, w, h, t);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        // Lignes de vitesse en biais.
+        using (Pen line = new Pen(Color.FromArgb(14, 255, 255, 255), 1.5f * k))
+            for (int i = 0; i < 26; i++)
+            {
+                float x = (float)(((i * 173.0 + t * 60 * (1 + i % 3)) % (w + 600)) - 300);
+                g.DrawLine(line, x, 0, x - 300 * k, h);
+            }
+        // Voile en bas pour lire le texte.
+        using (LinearGradientBrush veil = new LinearGradientBrush(new RectangleF(0, h * 0.55f, w, h * 0.45f), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(200, 0, 0, 0), 90f))
+            g.FillRectangle(veil, 0, h * 0.55f, w, h * 0.45f + 1);
+
+        float left = 120 * k;
+        using (Font logo = new Font("Segoe UI", 120 * k, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (Font sub = new Font("Segoe UI", 26 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (SolidBrush ink = new SolidBrush(Ink))
+        using (SolidBrush muted = new SolidBrush(Muted))
+        using (SolidBrush accent = new SolidBrush(Accent))
+        {
+            float y = h * 0.20f;
+            StringFormat tight = StringFormat.GenericTypographic;
+            g.DrawString("Six", logo, ink, left, y, tight);
+            SizeF six = g.MeasureString("Six", logo, int.MaxValue, tight);
+            g.DrawString("M", logo, accent, left + six.Width + 2 * k, y, tight);
+            g.DrawString(st.Server.Length > 0 ? "En ligne · " + st.Server : "Solo · VIctory-NVIDIA", sub, muted, left + 6 * k, y + six.Height + 6 * k);
+        }
+
+        // Étapes.
+        float sy = h - 250 * k, sx = left;
+        using (Font step = new Font("Segoe UI", 19 * k, FontStyle.Bold, GraphicsUnit.Pixel))
+            for (int i = 0; i < Steps.Length; i++)
+            {
+                bool done = i < st.Step, now = i == st.Step;
+                Color c = done ? Accent : now ? Ink : Color.FromArgb(90, 96, 110);
+                float r = 7 * k;
+                using (SolidBrush b = new SolidBrush(c))
+                {
+                    if (now)
+                    {
+                        float pulse = (float)(0.5 + 0.5 * Math.Sin(t * 4));
+                        using (SolidBrush halo = new SolidBrush(Color.FromArgb((int)(60 * pulse), c)))
+                            g.FillEllipse(halo, sx - r * 2, sy - r * 2, r * 4, r * 4);
+                    }
+                    g.FillEllipse(b, sx - r, sy - r, r * 2, r * 2);
+                    g.DrawString(Steps[i], step, b, sx + 16 * k, sy - 13 * k);
+                    float tw = g.MeasureString(Steps[i], step).Width;
+                    if (i + 1 < Steps.Length)
+                        using (Pen p = new Pen(Color.FromArgb(done ? 160 : 50, done ? Accent : Color.White), 2 * k))
+                            g.DrawLine(p, sx + 26 * k + tw, sy, sx + 70 * k + tw, sy);
+                    sx += tw + 90 * k;
+                }
+            }
+
+        // Titre de l'étape, détail, barre.
+        float by = h - 170 * k, bw = w - 2 * left, bh = 10 * k;
+        using (Font title = new Font("Segoe UI", 38 * k, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (Font detail = new Font("Segoe UI", 22 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (SolidBrush ink = new SolidBrush(Ink))
+        using (SolidBrush muted = new SolidBrush(Muted))
+        {
+            g.DrawString(st.Title, title, ink, left - 4 * k, by - 66 * k);
+            if (st.Progress >= 0)
+            {
+                string pct = Math.Round(shown * 100) + " %";
+                SizeF ps = g.MeasureString(pct, title);
+                g.DrawString(pct, title, ink, left + bw - ps.Width + 6 * k, by - 66 * k);
+            }
+            g.DrawString(st.Detail, detail, muted, left, by + 22 * k);
+        }
+        using (GraphicsPath track = Round(new RectangleF(left, by, bw, bh), bh / 2))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(40, 255, 255, 255)))
+            g.FillPath(b, track);
+        RectangleF fill;
+        if (st.Progress >= 0) fill = new RectangleF(left, by, (float)(bw * Math.Max(0.01, shown)), bh);
+        else
+        {
+            // Sans mesure : un segment qui va et vient.
+            float seg = bw * 0.22f, pos = (float)((Math.Sin(t * 1.6) + 1) / 2) * (bw - seg);
+            fill = new RectangleF(left + pos, by, seg, bh);
+        }
+        using (GraphicsPath bar = Round(fill, bh / 2))
+        using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(fill.X - 1, by, fill.Width + 2, bh), Color.FromArgb(76, 160, 0), Color.FromArgb(160, 230, 60), 0f))
+            g.FillPath(b, bar);
+        // Reflet qui parcourt la barre.
+        float shine = (float)((t * 0.6) % 1.4 - 0.2) * bw;
+        if (shine > 0 && shine < fill.Width)
+            using (GraphicsPath bar = Round(fill, bh / 2))
+            {
+                Region clip = g.Clip;
+                g.SetClip(bar);
+                Glow(g, fill.X + shine, by + bh / 2, 60 * k, Color.FromArgb(150, 255, 255, 255));
+                g.Clip = clip;
+            }
+
+        // Conseils et roue.
+        using (Font tip = new Font("Segoe UI", 21 * k, FontStyle.Italic, GraphicsUnit.Pixel))
+        using (SolidBrush muted = new SolidBrush(Color.FromArgb(170, Muted)))
+            g.DrawString(Tips[(int)(t / 7) % Tips.Length], tip, muted, left, h - 70 * k);
+        float cx = w - left - 18 * k, cy = h - 58 * k, rr = 16 * k;
+        for (int i = 0; i < 12; i++)
+        {
+            double a = i * Math.PI / 6 + t * 5;
+            int alpha = (int)(40 + 215 * (i / 11.0));
+            using (Pen p = new Pen(Color.FromArgb(alpha, Accent), 3.5f * k))
+            {
+                p.StartCap = p.EndCap = LineCap.Round;
+                g.DrawLine(p, cx + (float)Math.Cos(a) * rr * 0.55f, cy + (float)Math.Sin(a) * rr * 0.55f, cx + (float)Math.Cos(a) * rr, cy + (float)Math.Sin(a) * rr);
+            }
+        }
+    }
+
+    sealed class LoadingForm : Form
+    {
+        readonly string file;
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        readonly DateTime began = DateTime.UtcNow;
+        State st = new State();
+        DateTime readAt = DateTime.MinValue, doneAt = DateTime.MinValue;
+        double shown;
+
+        public LoadingForm(string file)
+        {
+            this.file = file;
+            Text = "SixM";
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = Screen.PrimaryScreen.Bounds;
+            TopMost = true;
+            BackColor = Color.Black;
+            DoubleBuffered = true;
+            KeyPreview = true;
+            KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Finish(); };
+            timer.Interval = 33;
+            timer.Tick += delegate { Step(); };
+            timer.Start();
+        }
+
+        void Step()
+        {
+            DateTime now = DateTime.UtcNow;
+            if ((now - readAt).TotalMilliseconds >= 250)
+            {
+                readAt = now;
+                if (!File.Exists(file)) { Finish(); return; }
+                st = Read(file);
+                if (st.Done && doneAt == DateTime.MinValue) doneAt = now;
+            }
+            double target = st.Progress < 0 ? 0 : st.Progress;
+            shown += (target - shown) * 0.08;
+            if (target < shown - 0.3) shown = target;
+            if (doneAt != DateTime.MinValue)
+            {
+                double fade = (now - doneAt).TotalMilliseconds / 500.0;
+                if (fade >= 1) { Finish(); return; }
+                Opacity = 1 - fade;
+            }
+            Invalidate();
+        }
+
+        void Finish()
+        {
+            timer.Stop();
+            // La main au jeu : sa fenêtre principale passe devant.
+            try
+            {
+                if (st.Pid > 0)
+                {
+                    IntPtr game = System.Diagnostics.Process.GetProcessById(st.Pid).MainWindowHandle;
+                    if (game != IntPtr.Zero) Native.SetForegroundWindow(game);
+                }
+            }
+            catch (Exception) { }
+            Close();
+        }
+
+        Bitmap back;
+        DateTime backAt = DateTime.MinValue;
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            int w = ClientSize.Width, h = ClientSize.Height;
+            double t = (DateTime.UtcNow - began).TotalSeconds;
+            // Le fond flou : en quart de taille, dix fois par seconde.
+            if (back == null || (DateTime.UtcNow - backAt).TotalMilliseconds >= 100)
+            {
+                if (back == null) back = new Bitmap(Math.Max(1, w / 4), Math.Max(1, h / 4));
+                using (Graphics bg = Graphics.FromImage(back)) Background(bg, back.Width, back.Height, t);
+                backAt = DateTime.UtcNow;
+            }
+            Draw(e.Graphics, w, h, st, t, shown, back);
+        }
     }
 }
 

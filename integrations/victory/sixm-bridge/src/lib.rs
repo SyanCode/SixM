@@ -47,6 +47,11 @@ mod server {
     const MAX_ORDERS: usize = 64; // per frame
 
     pub fn start() {
+        // `victory preload` (started by `victory play` to make every shader first) is not the game: the port is its
+        // parent's, which runs the game afterwards.
+        if std::env::args().nth(1).as_deref() == Some("preload") {
+            return;
+        }
         let (Ok(port), Ok(token)) = (std::env::var("SIXM_BRIDGE_PORT"), std::env::var("SIXM_BRIDGE_TOKEN")) else { return };
         let Ok(port) = port.parse::<u16>() else { return };
         if token.len() < 16 {

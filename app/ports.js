@@ -123,6 +123,11 @@ export const PORTS = [
         description: 'Fenêtre sans bordure à la taille de l\'écran. Désactivé : le choix du menu F1.',
       },
       {
+        id: 'skipTitle', type: 'bool', label: 'Passer l\'écran titre', default: true,
+        description: 'SixM appuie sur A à votre place jusqu\'à ce que le monde s\'affiche : intro, choix du profil et « Jouer » passent tout seuls. Un écran de chargement couvre le tout (Échap le ferme).',
+        on: { SIXM_AUTOSTART: '1' },
+      },
+      {
         id: 'preload', type: 'bool', label: 'Préparer les shaders au premier lancement', default: true,
         description: 'Au premier lancement de chaque nouvelle version, tous les shaders sont compilés avant le jeu : plus long une fois, puis moins de saccades.',
       },

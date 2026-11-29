@@ -106,7 +106,8 @@ export class Launcher {
       // detached : pas de console, et la partie survit à la fermeture de SixM.
       // Journal dans un fichier, pas un tube : VIctory ne dépend plus de SixM une fois lancé.
       child = spawn(victory, argsFor(exe, game.console), {
-        cwd: workingDir(victory), detached: true, stdio: ['ignore', log, log],
+        // windowsHide : pas de fenêtre de console (le journal est dans le fichier ; SixM montre son écran de chargement).
+        cwd: workingDir(victory), detached: true, windowsHide: true, stdio: ['ignore', log, log],
         // Lu par le module SixM s'il est compilé dans VIctory ; sans effet sinon.
         env: { ...portBase(), ...extraEnv, ...(this.bridge && { SIXM_BRIDGE_PORT: String(this.bridge.port), SIXM_BRIDGE_TOKEN: this.bridge.token, SIXM_PROFILES: this.profiles }) },
       });

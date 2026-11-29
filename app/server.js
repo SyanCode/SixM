@@ -4,7 +4,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { queryServer } from '../client/address.js';
-import { linkSupported, pickPath, startLink } from '../client/link.js';
+import { buildLink, linkSupported, pickPath, startLink } from '../client/link.js';
+import { spawn } from 'node:child_process';
+import { LoadingTracker } from './loading.js';
 import { isExe, VictoryBuilder } from './builder.js';
 import { characterEnv, localModels, watchCharacter } from './character.js';
 import { detect, menuEnv, summary } from './hardware.js';
@@ -53,7 +55,10 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
   let link = null;
   const launcher = new Launcher(path.join(dataDir, 'logs'), {
     profiles: path.join(dataDir, 'profiles'),
-    onExit: (error) => { if (session.adapterName === 'victory') session.disconnect(error ?? 'le jeu est fermé'); },
+    onExit: (error) => {
+      loading?.end();
+      if (session.adapterName === 'victory') session.disconnect(error ?? 'le jeu est fermé');
+    },
   });
   // Portages : un dossier et une compilation par projet ; un seul compile à la fois.
   const ports = () => [...PORTS, customPort(settings.value.customPort)];
@@ -91,6 +96,25 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     foundCache.set(port.id, { at: Date.now(), value });
     return value;
   };
+  // L'écran de chargement de VIctory-NVIDIA (SixM Link --loading), du lancement au monde dessiné.
+  let loading = null;
+  const readyFile = path.join(dataDir, 'ready.txt');
+  const showLoading = async () => {
+    const port = portOf(settings.value.port);
+    if (!linkSupported || port.id !== 'victory-nvidia' || !launcher.pid) return;
+    loading?.stop();
+    const status = path.join(dataDir, 'loading.json');
+    loading = new LoadingTracker({
+      log: launcher.logFile, status, ready: readyFile, pid: launcher.pid,
+      server: session.status !== 'idle' ? (session.client?.serverName || session.address || '') : '',
+      skipTitle: cleanOptions(port, settings.value.portOptions[port.id]).skipTitle,
+    });
+    try {
+      const exe = await buildLink(linkDir);
+      spawn(exe, ['--loading', status], { detached: true, stdio: 'ignore' }).unref();
+    } catch (e) { console.error('[chargement]', e.message); }
+  };
+
   // Ce PC, lu une fois en arrière-plan : réglages adaptés de VIctory-NVIDIA, et la ligne du menu F1 qui les remet.
   let pc = null;
   detect().then((value) => { pc = value; }, () => {});
@@ -103,6 +127,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     ...portEnv(portOf(settings.value.port), settings.value.portOptions[settings.value.port], found(settings.value.port, true)),
     ...menuEnv(pc),
     ...characterEnv(characterFile, models()),
+    SIXM_READY_FILE: readyFile, // écrit par le module SixM dans le jeu quand le monde est dessiné
     ...(settings.value.scanner && { SIXM_SCANNER: '1' }), // lu par le module SixM au lancement du jeu
   });
   // Premier lancement d'un victory.exe (un par version compilée) : retenu pour les shaders préparés une fois.
@@ -165,7 +190,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
         if (!ok) return;
         character.again(); // l'avatar choisi dans le menu F1, pour ce serveur aussi
         settings.remember(address);
-        if (game && !launcher.pid) launcher.launch(settings.value.victory, game, launchEnv(), launchArgs);
+        if (game && !launcher.pid) { launcher.launch(settings.value.victory, game, launchEnv(), launchArgs); showLoading(); }
         if (game) session.useModule(launcher.bridge);
         if (victory) await attach();
       })
@@ -247,6 +272,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
       if (!game) throw new Error('choisissez une installation du jeu');
       await launcher.prepare();
       launcher.launch(settings.value.victory, game, launchEnv(), launchArgs);
+      showLoading();
     },
     'POST /api/game/stop': () => launcher.stop(),
     'GET /api/victory/log': () => ({ text: current().report() }),

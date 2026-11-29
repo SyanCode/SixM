@@ -22,6 +22,9 @@
 //! how the title draws its characters (where their bones, position and the camera are), on the way to a
 //! character of the player's choice drawn by the game itself.
 //!
+//! Launch: [`world_drawn`] tells SixM when the world is drawn (its loading screen goes, the presses of
+//! A that pass the title's screens stop).
+//!
 //! Saved in `SIXM_CHARACTER_FILE` (SixM sets it), else `sixm-character.txt` beside the menu's
 //! settings: `hide=1`, `parts=<hex>,...`, `model=`, `scale=` (percent), `color=`. SixM reads the
 //! model, scale and colour (the avatar others see).
@@ -378,8 +381,44 @@ fn menu_open() -> bool {
     crate::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
 }
 
+/// Draws a frame has at least while the world is drawn (the title's screens: about ten; its loading: a few
+/// hundred; the world: thousands), and frames in a row of them that make the world drawn.
+const WORLD_DRAWS: u64 = 1500;
+const WORLD_FRAMES: u32 = 90;
+
+/// SixM's launch: once the world is drawn (not the title's screens nor its loading), the file
+/// `SIXM_READY_FILE` is written (SixM closes its loading screen) and `SIXM_AUTOSTART` goes to 0
+/// (the presses of A that passed the title's screens stop).
+fn world_drawn() {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if DONE.load(Ordering::Relaxed) {
+        return;
+    }
+    let ever = crate::list::draws_ever();
+    let this_frame = ever.saturating_sub(LAST.swap(ever, Ordering::Relaxed));
+    let run = if this_frame >= WORLD_DRAWS {
+        RUN.fetch_add(1, Ordering::Relaxed) + 1
+    } else {
+        RUN.store(0, Ordering::Relaxed);
+        0
+    };
+    if run < WORLD_FRAMES {
+        return;
+    }
+    DONE.store(true, Ordering::Relaxed);
+    tracing::info!("SixM: the world is drawn");
+    // SAFETY: read by the input thread with std::env::var, as the menu's live settings are.
+    unsafe { std::env::set_var("SIXM_AUTOSTART", "0") };
+    if let Some(file) = std::env::var_os("SIXM_READY_FILE").filter(|f| !f.is_empty()) {
+        let _ = std::fs::write(file, "world\r\n");
+    }
+}
+
 /// Each presented frame (from the menu): the capture's end, Tab. Whether the menu must be drawn again.
 pub(crate) fn tick() -> bool {
+    world_drawn();
     let tab = tab_pressed();
     let mut c = lock();
     let mut again = false;

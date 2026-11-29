@@ -124,6 +124,46 @@ export const MENU_EDITS = [
   ['        let line = if open { None } else { fps_line() };\n', '        let line = if open { None } else { crate::sixm_character::banner().or_else(fps_line) };\n'],
 ];
 
+/**
+ * Passer l'écran titre (SIXM_AUTOSTART=1, option de SixM) : A est appuyé toutes les 1,5 s jusqu'à ce que le monde
+ * soit dessiné (le module sixm_character remet SIXM_AUTOSTART à 0), quatre minutes au plus. La vraie manette garde
+ * la main sur tout le reste ; sans manette, une manette immobile tient sa place et reste, pour que le jeu n'en
+ * voie pas disparaître une.
+ */
+export const INPUT_EDITS = [
+  ['            padtape::apply(&mut pads);\n', '            padtape::apply(&mut pads);\n            sixm_autostart(&mut pads);\n'],
+  ['/// The pads\' readings written to a file, and played back from one, for test\n', `/// SixM : à l'écran titre, A toutes les 1,5 s (un dixième de seconde) jusqu'au monde dessiné
+/// (\`SIXM_AUTOSTART=1\`, posé par SixM ; son module dans la couche le remet à 0), quatre minutes au plus.
+/// Sans manette, une manette immobile tient la place 0 et y reste : le jeu n'en voit pas partir.
+fn sixm_autostart(pads: &mut [Option<PadState>; PADS]) {
+    static BEGAN: std::sync::OnceLock<(Instant, bool)> = std::sync::OnceLock::new();
+    static ON: AtomicBool = AtomicBool::new(true);
+    static CHECKED: AtomicU64 = AtomicU64::new(0);
+    static STOOD_IN: AtomicBool = AtomicBool::new(false);
+    let (began, wanted) = *BEGAN.get_or_init(|| (Instant::now(), std::env::var("SIXM_AUTOSTART").is_ok_and(|v| v == "1")));
+    if !wanted {
+        return;
+    }
+    let ms = began.elapsed().as_millis() as u64;
+    if ON.load(Ordering::Relaxed) && ms >= CHECKED.load(Ordering::Relaxed) + 250 {
+        CHECKED.store(ms, Ordering::Relaxed);
+        if ms > 240_000 || !std::env::var("SIXM_AUTOSTART").is_ok_and(|v| v == "1") {
+            ON.store(false, Ordering::Relaxed);
+        }
+    }
+    let on = ON.load(Ordering::Relaxed);
+    if pads[0].is_none() && (on || STOOD_IN.load(Ordering::Relaxed)) {
+        pads[0] = Some(PadState::default());
+        STOOD_IN.store(true, Ordering::Relaxed);
+    }
+    if on && ms > 3000 && ms % 1500 < 100 && let Some(pad) = pads[0].as_mut() {
+        pad.buttons |= A;
+    }
+}
+
+/// The pads' readings written to a file, and played back from one, for test\n`],
+];
+
 /** Le personnage du joueur : un module de plus (sixm_character.rs), appelé avant chaque dessin indexé et chaque dessin par mesh shader. */
 export const LIB_EDITS = [
   ['#[cfg(windows)]\nmod draw;\n', '#[cfg(windows)]\nmod draw;\n// SixM : le personnage du joueur repéré et masqué (sixm_character.rs).\n#[cfg(windows)]\nmod sixm_character;\n'],
@@ -218,7 +258,8 @@ export function skinMenu(src, skin, character) {
   const menu = at('host', 'menu.rs');
   // L'apparence dessine aussi la page « Personnage » : les deux vont ensemble.
   if (!skin || !character || !fs.existsSync(menu)) return 'absent';
-  const plan = [[menu, MENU_EDITS], [at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS]];
+  const plan = [[menu, MENU_EDITS], [at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS],
+    [path.join(src, 'crates', 'victory-hle', 'src', 'modules', 'gameinput.rs'), INPUT_EDITS]];
   const out = [];
   for (const [file, edits] of plan) {
     if (!fs.existsSync(file)) return 'unknown';
