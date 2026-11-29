@@ -105,7 +105,9 @@ export const PORTS = [
     // Shaders : précompilés au premier lancement de chaque version compilée (extra.firstRun), puis plus jamais.
     launch: (v, exe, console, pc, extra = {}) => {
       const r = v.auto && pc ? recommend(pc) : null;
-      const start = [...(v.fullscreen ? ['--set', 'VICTORY_FULLSCREEN=1'] : []), ...(v.preload && extra.firstRun ? ['--preload'] : [])];
+      // Pendant la préparation le jeu ne tourne pas encore : tous les cœurs (le portage en garde un tiers sinon).
+      const preload = v.preload && extra.firstRun ? ['--preload', ...(extra.cores > 1 ? ['--set', `VICTORY_PRELOAD_JOBS=${extra.cores}`] : [])] : [];
+      const start = [...(v.fullscreen ? ['--set', 'VICTORY_FULLSCREEN=1'] : []), ...preload];
       if (r) {
         return [
           'play', exe, ...(console === 'series-s' || r.console === 'series-s' ? ['--series-s'] : []), '--res', r.res, '--dlss', r.dlss,

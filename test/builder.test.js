@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createApp } from '../app/server.js';
-import { DRAW_EDITS, hideWarnings, INPUT_EDITS, isExe, LIB_EDITS, MENU_EDITS, moduleSource, PINNED, skinMenu, VictoryBuilder } from '../app/builder.js';
+import { DRAW_EDITS, fileDates, hideWarnings, INPUT_EDITS, isExe, keepDates, LIB_EDITS, MENU_EDITS, moduleSource, PINNED, skinMenu, VictoryBuilder } from '../app/builder.js';
 
 const skip = process.platform !== 'win32' && 'Windows seulement';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sixm-'));
@@ -384,4 +384,16 @@ test('menu F1 : l\'apparence compte dans l\'empreinte du module', () => {
   assert.equal(none.skin, null);
   assert.ok(moduleSource().skin.toString().includes('pub(super) fn pieces'));
   assert.ok(moduleSource().character.toString().includes('pub(crate) fn skip_indexed'));
+});
+
+test('compilation : un fichier réécrit à l\'identique reprend sa date, cargo ne le recompile pas', () => {
+  const dir = tmp(), a = path.join(dir, 'a.rs'), b = path.join(dir, 'b.rs');
+  fs.writeFileSync(a, 'fn a() {}'); fs.writeFileSync(b, 'fn b() {}');
+  const old = new Date('2021-05-05T00:00:00Z');
+  for (const f of [a, b]) fs.utimesSync(f, old, old);
+  const before = fileDates([a, b, path.join(dir, 'absent.rs')]);
+  fs.writeFileSync(a, 'fn a() {}'); fs.writeFileSync(b, 'fn b() { changé }');
+  assert.equal(keepDates(before), 1);
+  assert.equal(fs.statSync(a).mtimeMs, old.getTime(), 'identique : date d\'avant');
+  assert.notEqual(fs.statSync(b).mtimeMs, old.getTime(), 'changé : plus récent');
 });

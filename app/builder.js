@@ -277,6 +277,31 @@ export function skinMenu(src, skin, character) {
   return 'skinned';
 }
 
+/** Empreinte et dates de fichiers (ceux qui manquent sont ignorés). */
+export function fileDates(files) {
+  const out = new Map();
+  for (const file of files) {
+    try {
+      const stat = fs.statSync(file);
+      out.set(file, { hash: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), atime: stat.atime, mtime: stat.mtime });
+    } catch { /* pas encore là */ }
+  }
+  return out;
+}
+
+/** Remet leur date d'avant aux fichiers de `before` (fileDates) dont le contenu n'a pas changé ; combien. */
+export function keepDates(before) {
+  let kept = 0;
+  for (const [file, was] of before) {
+    try {
+      if (crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== was.hash) continue;
+      fs.utimesSync(file, was.atime, was.mtime);
+      kept++;
+    } catch { /* parti : il sera compilé */ }
+  }
+  return kept;
+}
+
 /** Un .exe Windows existant (en-tête MZ). */
 export function isExe(file) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.exe$/i.test(file)) return false;
@@ -517,8 +542,11 @@ export class VictoryBuilder {
         this.#line('Recompilation complète : les fichiers déjà compilés sont effacés.');
         fs.rmSync(path.join(this.dir, 'target'), { recursive: true, force: true });
       }
+      const before = this.#touched();
       await this.#checkout(commit);
       await this.#integrate();
+      this.#keepDates(before);
+      this.#gitDates(this.installed()?.commit === commit);
       await this.#compile(done);
     }
     this.#alive();
@@ -537,11 +565,51 @@ export class VictoryBuilder {
     fs.mkdirSync(this.src, { recursive: true });
     if (!fs.existsSync(path.join(this.src, '.git'))) await run('init', '--quiet');
     // Adresse donnée à chaque fois : un dépôt local modifié ne peut pas rediriger le téléchargement.
-    await run('fetch', '--progress', '--depth', '1', '--no-tags', '--no-recurse-submodules', this.repo, commit);
+    // Déjà là (une recompilation de la même version) : rien à télécharger.
+    const have = await this.#capture(git, ['cat-file', '-t', commit], { cwd: this.src }).then((t) => t.trim() === 'commit', () => false);
+    if (have) this.#line(`${commit.slice(0, 12)} déjà téléchargé`);
+    else await run('fetch', '--progress', '--depth', '1', '--no-tags', '--no-recurse-submodules', this.repo, commit);
     await run('checkout', '--quiet', '--force', '--detach', commit);
     await run('clean', '-ffdxq');
     const head = (await this.#capture(git, ['rev-parse', 'HEAD'], { cwd: this.src })).trim();
     if (head !== commit) throw new Error(`commit inattendu : ${head.slice(0, 12)}`);
+  }
+
+  /**
+   * Les fichiers que SixM écrit dans la copie de VIctory (ses ajouts, et ceux que git remet d'origine avant) :
+   * chemin → { empreinte, date }. Cargo recompile un crate dont un fichier a une date plus récente : un fichier
+   * réécrit à l'identique reprend sa date d'avant (#keepDates), et seul ce qui a vraiment changé est recompilé.
+   */
+  #touched() {
+    const files = [
+      ['Cargo.lock'], ['apps', 'victory', 'Cargo.toml'], ['apps', 'victory', 'src', 'main.rs'],
+      ['crates', 'victory-gpu', 'src', 'host', 'menu.rs'], ['crates', 'victory-gpu', 'src', 'host', 'menu', 'skin.rs'],
+      ['crates', 'victory-gpu', 'src', 'lib.rs'], ['crates', 'victory-gpu', 'src', 'draw.rs'], ['crates', 'victory-gpu', 'src', 'sixm_character.rs'],
+      ['crates', 'victory-hle', 'src', 'modules', 'gameinput.rs'],
+      ...this.module.files.map((f) => ['crates', 'sixm-bridge', ...f.name.split('/')]),
+    ].map((p) => path.join(this.src, ...p));
+    return fileDates(files);
+  }
+
+  /**
+   * Le script de compilation de victory-gpu relit .git/HEAD, logs/HEAD, packed-refs et refs/tags (le nom de la
+   * version du panneau F3) : un fichier absent le refait tourner à chaque fois, et victory-gpu avec. packed-refs
+   * manque dans un dépôt téléchargé ainsi : il est créé vide. Et git touche les autres à chaque checkout, même du
+   * même commit : pour une recompilation de la même version (sameCommit), ils reprennent une date ancienne.
+   */
+  #gitDates(sameCommit) {
+    const at = (...p) => path.join(this.src, '.git', ...p);
+    try { if (!fs.existsSync(at('packed-refs'))) fs.writeFileSync(at('packed-refs'), ''); } catch { /* il sera recompilé */ }
+    if (!sameCommit) return;
+    const old = new Date('2020-01-01T00:00:00Z');
+    for (const p of [['HEAD'], ['logs', 'HEAD'], ['packed-refs'], ['refs', 'tags']]) {
+      try { fs.utimesSync(at(...p), old, old); } catch { /* absent */ }
+    }
+  }
+
+  #keepDates(before) {
+    const kept = keepDates(before);
+    if (kept) this.#line(`${kept} fichier(s) inchangé(s) : leur partie n'est pas recompilée`);
   }
 
   /**

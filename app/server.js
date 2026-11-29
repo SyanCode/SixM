@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { queryServer } from '../client/address.js';
@@ -140,7 +141,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     return true;
   };
   const launchArgs = (exe, console) => portArgs(portOf(settings.value.port), settings.value.portOptions[settings.value.port], exe, console, pc,
-    { firstRun: portOf(settings.value.port).id === 'victory-nvidia' && firstRun(settings.value.victory) });
+    { firstRun: portOf(settings.value.port).id === 'victory-nvidia' && firstRun(settings.value.victory), cores: os.availableParallelism?.() ?? os.cpus().length });
   const victory = current();
   if (!victoryValid() && victory.supported) {
     const known = victory.installed();

@@ -43,6 +43,8 @@ test('options de lancement : variables d\'environnement du portage', () => {
     ['play', 'g.exe', '--series-s', '--res', '4k', '--dlss', 'off', '--fps', '60'], 'plein écran laissé au menu F1');
   assert.ok(portArgs(nv, { auto: false, frameGen: true }, 'g.exe', 'series-x').includes('--framegen-ready'), 'génération d\'images prête sur demande seulement');
   assert.deepEqual(portArgs(nv, {}, 'g.exe', 'series-x', null, { firstRun: true }).slice(-3), [...FULL, '--preload'], 'shaders préparés au premier lancement');
+  assert.deepEqual(portArgs(nv, {}, 'g.exe', 'series-x', null, { firstRun: true, cores: 20 }).slice(-3), ['--preload', '--set', 'VICTORY_PRELOAD_JOBS=20'], 'sur tous les cœurs');
+  assert.ok(!portArgs(nv, {}, 'g.exe', 'series-x', null, { cores: 20 }).join(' ').includes('PRELOAD_JOBS'), 'pas au lancement suivant');
   assert.ok(!portArgs(nv, { preload: false }, 'g.exe', 'series-x', null, { firstRun: true }).includes('--preload'));
   assert.equal(portArgs(nv, { dlssMode: 'balanced' }, 'g.exe', 'series-x')[5], 'balanced');
   assert.deepEqual(portEnv(nv, { streamline: 'D:\\SL', skipTitle: false }), { VICTORY_STREAMLINE_DIR: 'D:\\SL' }, 'les dossiers passent, play les garde');
