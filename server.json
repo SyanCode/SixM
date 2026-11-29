@@ -1,5 +1,6 @@
 {
   "name": "Serveur SixM",
+  "publicUrl": "https://sixm.sxncorp.fr",
   "port": 30120,
   "maxPlayers": 64,
   "tickRate": 20,

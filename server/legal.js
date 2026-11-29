@@ -45,7 +45,21 @@ const STYLE = `
   @media (max-width: 30rem) { dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: .6rem; } }
 `;
 
-function layout({ title, description, path, body, name }) {
+function layout({ title, description, path, body, name, publicUrl = '' }) {
+  const url = publicUrl ? `${publicUrl}${path === '/' ? '/' : path}` : '';
+  const social = [
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:locale" content="fr_FR">`,
+    `<meta property="og:site_name" content="${esc(name)}">`,
+    `<meta property="og:title" content="${esc(title)}">`,
+    `<meta property="og:description" content="${esc(description)}">`,
+    url && `<meta property="og:url" content="${esc(url)}">`,
+    `<meta name="twitter:card" content="summary">`,
+    url && `<link rel="canonical" href="${esc(url)}">`,
+  ].filter(Boolean).join('\n');
+  const schema = path === '/' && publicUrl
+    ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebSite', name, url, inLanguage: 'fr', description }).replace(/</g, '\\u003c')}</script>\n`
+    : '';
   const link = (href, label) => `<li><a href="${href}"${href === path ? ' aria-current="page"' : ''}>${label}</a></li>`;
   return `<!doctype html>
 <html lang="fr">
@@ -55,7 +69,8 @@ function layout({ title, description, path, body, name }) {
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 <link rel="icon" href="data:,">
-<style>${STYLE}</style>
+${social}
+${schema}<style>${STYLE}</style>
 </head>
 <body>
 <main>
@@ -77,10 +92,21 @@ ${link('/mentions-legales', 'Mentions légales')}
 `;
 }
 
-const home = (name, description) => `<h1>${esc(name)}</h1>
+const home = (name, description, config = {}) => `<h1>${esc(name)} : serveur de jeu multijoueur SixM</h1>
 <p>${description ? esc(description) : 'Ce domaine héberge un serveur de jeu SixM.'}</p>
-<p>On s’y connecte depuis l’application SixM, pas depuis un navigateur. La fiche publique du serveur (nom, nombre de joueurs, ressources actives) est lisible en <a href="/info.json">JSON</a>.</p>
-<p>Les informations sur les données des joueurs sont dans la <a href="/confidentialite">politique de confidentialité</a>.</p>`;
+<p>On s’y connecte depuis l’application SixM, pas depuis un navigateur. Cette page sert seulement à présenter le serveur et à publier ses informations légales.</p>
+
+<h2>Rejoindre le serveur</h2>
+<ul>
+<li>Ouvrez l’application SixM et saisissez l’adresse de ce serveur dans la liste des serveurs.</li>
+<li>Choisissez un pseudo (24 caractères au plus) : il est affiché aux autres joueurs.</li>
+${config.maxPlayers ? `<li>Le serveur accepte jusqu’à ${esc(config.maxPlayers)} joueurs en même temps.</li>\n` : ''}${config.password ? '<li>Un mot de passe est demandé à la connexion : demandez-le à l’hôte.</li>\n' : ''}${config.whitelist ? '<li>Le serveur a une liste blanche : votre première connexion envoie une demande à l’hôte, qui doit vous accepter.</li>\n' : ''}</ul>
+
+<h2>Fiche publique du serveur</h2>
+<p>Le nom, le nombre de joueurs connectés et les ressources actives du serveur sont lisibles en <a href="/info.json">JSON</a>. Cette fiche ne contient ni mot de passe ni adresse IP de joueur.</p>
+
+<h2>Données personnelles</h2>
+<p>Le pseudo, l’identifiant de joueur et l’adresse IP sont traités pour faire fonctionner le jeu et protéger le serveur. Le détail, la durée de conservation et vos droits sont dans la <a href="/confidentialite">politique de confidentialité</a>. L’éditeur et l’hébergeur sont indiqués dans les <a href="/mentions-legales">mentions légales</a>.</p>`;
 
 const privacy = (name) => `<h1>Politique de confidentialité</h1>
 <p>Dernière mise à jour : ${esc(LEGAL.updated)}</p>
@@ -150,11 +176,14 @@ export function renderPage(path, config) {
   const kind = Object.hasOwn(PAGES, path) ? PAGES[path] : null;
   if (!kind) return null;
   const name = config.name;
+  const publicUrl = config.publicUrl ?? '';
   if (kind === 'privacy') {
-    return layout({ title: `Politique de confidentialité · ${name}`, description: `Données personnelles traitées par le serveur ${name} et vos droits.`, path, body: privacy(name), name });
+    return layout({ title: `Politique de confidentialité – ${name}, serveur SixM`, description: `Quelles données personnelles le serveur de jeu ${name} traite (pseudo, identifiant, adresse IP), combien de temps, et comment exercer vos droits.`, path, body: privacy(name), name, publicUrl });
   }
   if (kind === 'legal') {
-    return layout({ title: `Mentions légales · ${name}`, description: `Éditeur et hébergeur du serveur ${name}.`, path, body: legal(name), name });
+    return layout({ title: `Mentions légales – ${name}, serveur de jeu SixM`, description: `Mentions légales du serveur de jeu ${name} : éditeur du site, directeur de la publication, hébergeur et logiciel SixM utilisé.`, path, body: legal(name), name, publicUrl });
   }
-  return layout({ title: name, description: config.description || `Serveur de jeu SixM ${name}.`, path, body: home(name, config.description), name });
+  const fallback = `${name} est un serveur de jeu multijoueur SixM. Rejoignez-le depuis l’application SixM ; informations légales et fiche publique sur cette page.`;
+  const description = config.description && config.description.length >= 50 ? config.description : fallback;
+  return layout({ title: `${name} – serveur de jeu multijoueur sur SixM`, description, path, body: home(name, config.description, config), name, publicUrl });
 }

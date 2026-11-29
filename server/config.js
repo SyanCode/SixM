@@ -4,6 +4,7 @@ import path from 'node:path';
 export const DEFAULTS = {
   name: 'Serveur SixM',
   description: '',
+  publicUrl: '', // adresse publique du site (https://domaine), pour les balises canonical et Open Graph
   host: null, // null : toutes les interfaces
   port: 30120,
   maxPlayers: 32,
@@ -29,6 +30,7 @@ const nullable = (check) => (v) => v === null || check(v);
 const RULES = {
   name: text(64),
   description: text(256),
+  publicUrl: (v) => v === '' || (text(255)(v) && /^https?:\/\/[^\s/]+$/.test(v)),
   host: nullable(text(255)),
   port: int(0, 65535),
   maxPlayers: int(0, 1024),
