@@ -31,8 +31,9 @@ test('page « Personnage » : modèles proposés au jeu, avatar relu de son fich
 
   const seen = [];
   const w = watchCharacter(file, (a) => seen.push(a));
+  await wait(1100); // une autre date de modification que l'écriture d'avant
   fs.writeFileSync(file, 'model=robot\nscale=100\ncolor=\n');
-  await until(() => seen.length === 1, 'changement vu');
+  await until(() => seen.length === 1, 'changement vu', 15000);
   assert.deepEqual(seen[0], { model: 'robot', scale: 1, color: null });
   w.again();
   assert.equal(seen.length, 2, 'renvoyé à la connexion à un serveur');

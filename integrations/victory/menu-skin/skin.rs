@@ -23,6 +23,8 @@ const ROWS_TOP: f32 = 94.0;
 const MAX_ROWS: usize = 20;
 /// The menu's line SixM adds: the settings it recommends for this PC.
 const FOR_PC: &str = "SETTINGS FOR THIS PC (RESTARTS)";
+/// The menu's first setting: another first line shown means more above.
+const FIRST_SETTING: &str = "WHAT LIMITS FPS (F2)";
 /// The menu's line SixM adds that opens the "Personnage" page (Tab does too).
 const CHARACTER: &str = "CHARACTER (TAB)";
 
@@ -318,6 +320,29 @@ impl<T: Text> Painter<'_, T> {
         String::new()
     }
 
+    /// `lines` rewrapped word by word to be `room` wide, `most` lines at most (the last cut with "…").
+    fn wrap(&mut self, face: Face, lines: &[String], room: f32, most: usize) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for line in lines {
+            let mut now = String::new();
+            for word in line.split(' ') {
+                let next = if now.is_empty() { word.to_owned() } else { format!("{now} {word}") };
+                if !now.is_empty() && self.width(face, &next) > room {
+                    out.push(std::mem::replace(&mut now, word.to_owned()));
+                } else {
+                    now = next;
+                }
+            }
+            out.push(now);
+        }
+        if out.len() > most {
+            let rest = out[most - 1..].join(" ");
+            out.truncate(most - 1);
+            out.push(rest);
+        }
+        out
+    }
+
     /// Text from `x`, centred on `y`; its width.
     fn text(&mut self, face: Face, x: f32, y: f32, s: &str, c: Rgb) -> f32 {
         let (w, h) = self.text.measure(face, s);
@@ -367,6 +392,8 @@ impl<T: Text> Painter<'_, T> {
 enum Row<'a> {
     Setting { picked: bool, label: &'a str, value: &'a str, changed: bool, live: bool },
     Action { picked: bool, label: &'a str },
+    /// A name and what it is set to, with no choice to step through (a key binding).
+    Pair { picked: bool, label: &'a str, value: &'a str },
     Empty,
 }
 
@@ -388,7 +415,14 @@ fn row(line: &str) -> Row<'_> {
             live: mark.contains("LIVE"),
         };
     }
-    Row::Action { picked, label: rest.trim() }
+    let rest = rest.trim();
+    if let Some(gap) = rest.find("  ") {
+        let (label, value) = (rest[..gap].trim(), rest[gap..].trim());
+        if !label.is_empty() && !value.is_empty() {
+            return Row::Pair { picked, label, value };
+        }
+    }
+    Row::Action { picked, label: rest }
 }
 
 /// The French for what the menu says; else the English in sentence case.
@@ -456,6 +490,76 @@ fn fr(s: &str) -> String {
         "A MOD, NOT OURS: DLSS FRAME GEN ON RTX 20 AND 30 CARDS." => "Un mod tiers : la génération d'images DLSS sur RTX 20 et 30.",
         "ON: DOWNLOADED FROM ITS GITHUB AT THE NEXT START, THEN RUN." => "Activé, il est téléchargé depuis son GitHub au prochain lancement.",
         "NVIDIA DOES NOT SUPPORT IT. IF THE GAME FAILS, TURN IT OFF." => "NVIDIA ne le prend pas en charge : désactivez-le en cas de souci.",
+        // VIctory-NVIDIA v2026.11.29 : réglages, pages et notes ajoutés.
+        "SAVE AND RESTART" => "Enregistrer et redémarrer",
+        "ENTER AGAIN: SAVE, CLOSE THE GAME AND CLEAR SHADERS" => "Entrée à nouveau : enregistrer, fermer le jeu et effacer les shaders",
+        "BACK TO THE SETTINGS" => "Retour aux réglages",
+        "ENTER AGAIN: IMPORT IT AND RESTART THE GAME" => "Entrée à nouveau : l'importer et relancer le jeu",
+        "WHAT LIMITS FPS (F2)" => "Ce qui limite les FPS (F2)",
+        "ULTRA PERFORMANCE" => "Ultra performance",
+        "FSR 4 (EXPERIMENTAL)" => "FSR 4 (expérimental)",
+        "FRAME GEN PAUSED IN MOVIES" => "Génération en pause pendant les vidéos",
+        "FORCE 3X ON RTX 40 (MOD)" => "Forcer 3× sur RTX 40 (mod)",
+        "CONTROLS" => "Commandes",
+        "KEYBOARD" => "Clavier",
+        "GAMEPAD" => "Manette",
+        "DUALSENSE (NATIVE)" => "DualSense (natif)",
+        "MOUSE AND KEYBOARD" => "Clavier et souris",
+        "KEY BINDINGS" => "Touches",
+        "ENTER OPENS" => "Entrée pour ouvrir",
+        "VEHICLE AUTO-CENTER" => "Recentrage auto en véhicule",
+        "GPU" => "Carte graphique",
+        "SERIES S PICTURE" => "Image Series S",
+        "1280X720 (THE GAME)" => "1280×720 (celle du jeu)",
+        "640X360 (FASTEST)" => "640×360 (le plus rapide)",
+        "AUTO (BY MODE)" => "Auto (selon le mode)",
+        "GRAY SHADOW LIFT" => "Éclaircissement des ombres",
+        "0% (OFF)" => "0 % (désactivé)",
+        "100% (MAX)" => "100 % (maximum)",
+        "NEUTRAL PROBE LIGHT" => "Lumière neutre",
+        "RAY TRACING" => "Ray tracing",
+        "FACE RELOCATION AND HEAT HAZE" => "Replacement des visages et brume",
+        "REPAINTED TEXTURES" => "Textures repeintes",
+        "EVERY FRAME" => "À chaque image",
+        "EVERY 4 FRAMES" => "Toutes les 4 images",
+        "CONSTANTS AFTER PLACED COPIES" => "Constantes après copies placées",
+        "NARROW GPU BARRIERS" => "Barrières GPU étroites",
+        "THIN LISTS" => "Listes fines",
+        "JOIN PARTS" => "Regrouper les envois",
+        "1 (OFF)" => "1 (désactivé)",
+        "ASYNC SUBMIT (FRAME GEN WITHOUT THIN)" => "Envoi asynchrone (génération sans listes fines)",
+        "CLEAR SHADER CACHE (RESTARTS THE GAME)" => "Effacer les shaders (redémarre le jeu)",
+        "EXPORT SAVE (TO SAVES IN THE GAME FOLDER)" => "Exporter la sauvegarde (dans SAVES)",
+        "IMPORT SAVE (PICK FROM SAVES)" => "Importer une sauvegarde (depuis SAVES)",
+        "TURN ON MOUSE AND KEYBOARD AND RESTART FIRST" => "Activez d'abord « Clavier et souris » et redémarrez",
+        "COULD NOT SAVE BINDINGS.INI" => "Impossible d'enregistrer bindings.ini",
+        "RESTART REQUIRED TO ENABLE FRAME GENERATION" => "Redémarrage nécessaire pour la génération d'images",
+        "WARMED UP, BUT THE MARK WOULD NOT WRITE: THIS RUN GOES ON" => "Préchauffé, mais la marque n'a pas pu être écrite : la partie continue",
+        "SAVE FOLDERS NOT KNOWN IN THIS START" => "Dossiers de sauvegarde inconnus dans ce lancement",
+        "NOTHING TO EXPORT: THE GAME HAS NOT SAVED YET" => "Rien à exporter : le jeu n'a pas encore sauvegardé",
+        "EXPORT FAILED: THE GAME FOLDER CANNOT BE WRITTEN" => "Export impossible : le dossier du jeu n'est pas modifiable",
+        "NO SAVE TO IMPORT: PUT ONE IN SAVES FIRST" => "Aucune sauvegarde à importer : mettez-en une dans SAVES",
+        "IMPORT FAILED: NO SAVE IN THAT ZIP" => "Import impossible : pas de sauvegarde dans ce zip",
+        "IMPORT FAILED: THAT ZIP IS DAMAGED OR NOT A SAVE" => "Import impossible : zip abîmé ou qui n'est pas une sauvegarde",
+        "IMPORTED, BUT THE RESTART FAILED: CLOSE THE GAME NOW" => "Importé, mais le redémarrage a échoué : fermez le jeu",
+        "MOVE FORWARD" => "Avancer",
+        "MOVE BACK" => "Reculer",
+        "MOVE LEFT" => "Aller à gauche",
+        "MOVE RIGHT" => "Aller à droite",
+        "RT (SHOOT, ACCELERATE)" => "RT (tirer, accélérer)",
+        "LT (AIM, BRAKE)" => "LT (viser, freiner)",
+        "A (CONFIRM)" => "A (valider)",
+        "B (BACK)" => "B (retour)",
+        "Y (CAR IN OR OUT)" => "Y (monter ou descendre)",
+        "LEFT STICK CLICK" => "Clic du stick gauche",
+        "RIGHT STICK CLICK" => "Clic du stick droit",
+        "MENU" => "Menu",
+        "VIEW" => "Vue",
+        "D-PAD UP" => "Croix haut",
+        "D-PAD DOWN" => "Croix bas",
+        "D-PAD LEFT" => "Croix gauche",
+        "D-PAD RIGHT" => "Croix droite",
+        "MOUSE SENSITIVITY" => "Sensibilité de la souris",
         // Notes.
         "SAVED. APPLIES AT THE NEXT START" => "Enregistré : appliqué au prochain lancement",
         "SAVED. APPLIES WHEN VICTORY.EXE STARTS THE GAME" => "Enregistré : appliqué quand victory.exe lance le jeu",
@@ -477,6 +581,77 @@ fn fr(s: &str) -> String {
         return s.replace('X', "×");
     }
     sentence(s)
+}
+
+/// What the menu says of the line picked, three lines at most joined in one paragraph, in French.
+const ABOUT_FR: &[(&str, &str)] = &[
+    ("MAKES EVERY SHADER AHEAD, THEN STARTS THE GAME AGAIN. TAKES A WHILE: MAYBE A LONG TIME, DEPENDING ON HARDWARE. A LATER UPDATE OF THIS BUILD MAY NEED A NEW PRELOAD.", "Compile tous les shaders à l'avance, puis relance le jeu. Cela peut être long selon le matériel. Une mise à jour du portage peut demander de recommencer."),
+    ("DELETES THE SHADERS AND PIPELINES MADE SO FAR AND RESTARTS. THE FIRST START AFTER IT MAY MISS PARTS OF THE PICTURE: START ONCE MORE, OR PRELOAD SHADERS. SAVES ARE KEPT.", "Efface les shaders et pipelines déjà faits, puis relance. Le lancement suivant peut manquer des morceaux d'image : relancez une fois de plus, ou précompilez. Les sauvegardes sont gardées."),
+    ("MAKES A ZIP OF YOUR SAVE IN SAVES, IN THE FOLDER OF GAME_SCARLETT_MASTER.EXE. SEND THAT ZIP TO SHARE IT. YOUR SAVE STAYS AS IT IS. GAME SETTINGS ARE LEFT OUT.", "Crée un zip de votre sauvegarde dans SAVES, à côté de game_scarlett_master.exe : envoyez-le pour la partager. Votre sauvegarde ne change pas ; les réglages du jeu ne sont pas inclus."),
+    ("PUT A SAVE ZIP INTO SAVES, IN THE FOLDER OF GAME_SCARLETT_MASTER.EXE, THEN PRESS ENTER HERE AND PICK IT FROM THE LIST. YOUR GAME SETTINGS ARE KEPT.", "Mettez le zip d'une sauvegarde dans SAVES, à côté de game_scarlett_master.exe, puis Entrée ici et choisissez-le dans la liste. Vos réglages du jeu sont gardés."),
+    ("THE SAVE ZIPS IN SAVES, IN THE GAME FOLDER, NEWEST FIRST. ENTER TWICE: THE GAME RESTARTS WITH THE SAVE PICKED. YOUR OLD SAVE IS ZIPPED INTO SAVES FIRST, SO IT IS KEPT.", "Les sauvegardes zippées de SAVES, dans le dossier du jeu, les plus récentes d'abord. Entrée deux fois : le jeu relance avec celle choisie. L'ancienne est d'abord zippée dans SAVES."),
+    ("RTX 40: 3X DLSS FRAME GEN THROUGH MFG UNLOCKER (A MOD). NO FLIP METERING ON RTX 40: PACING IS LESS EVEN THAN 2X. IF THE CARD GIVES FEWER, 2X STAYS. APPLIES AT NEXT START.", "RTX 40 : génération d'images DLSS 3× grâce à MFG Unlocker (un mod). Sans cadencement matériel, le rythme est moins régulier qu'en 2×. Sinon 2× reste. Au prochain lancement."),
+    ("A MOD, NOT OURS: DLSS FRAME GEN ON RTX 20 AND 30 CARDS. ON: DOWNLOADED FROM ITS GITHUB, RUN WITH DLSS FRAME GEN. NVIDIA DOES NOT SUPPORT IT. IF THE GAME FAILS, TURN IT OFF.", "Un mod tiers : la génération d'images DLSS sur RTX 20 et 30. Activé, il est téléchargé depuis son GitHub. NVIDIA ne le prend pas en charge : désactivez-le en cas de souci."),
+    ("NVIDIA DLSS FILES MISSING (ABOUT 70 MB FROM NVIDIA). IN VICTORY PLAY, SAVE AND RESTART NOW TO DOWNLOAD. FOR THE SCRIPT LAUNCHER, RUN GET-NVIDIA-DLSS.CMD.", "Fichiers DLSS de NVIDIA absents (environ 70 Mo). « Enregistrer et redémarrer » les télécharge. Avec le lanceur en script : Get-NVIDIA-DLSS.cmd."),
+    ("RESTART REQUIRED TO ENABLE FRAME GENERATION: THIS RUN STARTED WITHOUT IT. SAVE AND RESTART NOW TURNS IT ON. AFTER THAT IT CHANGES, OR TURNS OFF, LIVE.", "Redémarrage nécessaire : cette partie a démarré sans génération d'images. « Enregistrer et redémarrer » l'allume ; ensuite elle se règle ou s'éteint en direct."),
+    ("THE SIZE THE GAME RENDERS AT. THE PICTURE IS 1920X1080. OTHER THAN 720 NEEDS DLSS: 720 QUALITY, 626 BALANCED, 540 PERFORMANCE, 360 ULTRA PERF. NO DLAA: IT STOPS THE GAME.", "La taille de rendu du jeu ; l'image fait 1920×1080. Hors 720, il faut le DLSS : 720 Qualité, 626 Équilibré, 540 Performance, 360 Ultra performance. Pas de DLAA : il bloque le jeu."),
+    ("BRIGHTENS DARK SCENE PIXELS BEFORE THE INTERFACE. 0% IS OFF, 100% IS THE MAXIMUM GRAY LIFT. APPLIES LIVE AND SAVES WITHOUT RESTARTING.", "Éclaircit les pixels sombres de la scène, sous l'interface. 0 % : désactivé, 100 % : le plus fort. S'applique en direct, sans redémarrer."),
+    ("A LINE AT THE TOP SAYS WHAT HOLDS THE FRAME RATE BACK (THE CARD, THE CPU, SHADERS STILL BEING MADE) AND WHAT MAY HELP. F2 TURNS IT ON OR OFF WHILE YOU PLAY.", "Une ligne en haut dit ce qui freine les images par seconde (carte, processeur, shaders en cours) et ce qui peut aider. F2 l'affiche ou la cache en jouant."),
+    ("NVIDIA DLSS: THE GAME DRAWS A SMALLER PICTURE AND DLSS UPSCALES IT. QUALITY LOOKS BEST, PERFORMANCE IS FASTER. NEEDS AN RTX CARD. OFF: THE PICTURE AS THE GAME DRAWS IT.", "NVIDIA DLSS : le jeu dessine une image plus petite que le DLSS agrandit. Qualité est le plus beau, Performance le plus rapide. Carte RTX requise. Désactivé : l'image du jeu telle quelle."),
+    ("ADDS FRAMES MADE BETWEEN THE GAME FRAMES: SMOOTHER MOTION, A LITTLE MORE DELAY ON YOUR INPUT. 2X SHOWS TWICE THE FRAMES. 3X AND MORE NEED AN RTX 50 CARD (OR A MOD).", "Ajoute des images entre celles du jeu : mouvement plus fluide, un peu plus de latence. 2× double les images ; 3× et plus demandent une RTX 50 (ou un mod)."),
+    ("WHICH FRAME GENERATION: DLSS ON RTX 40 AND LATER, OR AMD FSR 3 ON OLDER CARDS (2X ONLY). AUTO PICKS THE ONE YOUR CARD RUNS.", "Quelle génération d'images : DLSS sur RTX 40 et plus récentes, ou AMD FSR 3 sur les cartes plus anciennes (2× seulement). Auto choisit celle que la carte gère."),
+    ("ON: FRAME GENERATION PAUSES WHILE THE GAME PLAYS A MOVIE. IN THE WORLD THE GAME WORKS ON A MOVIE NEARLY EVERY FRAME, SO ON MAY LEAVE FRAME GENERATION OFF THE WHOLE TIME.", "Activé : la génération d'images s'arrête pendant les vidéos. Dans le monde, le jeu en traite presque à chaque image : activé peut la laisser éteinte tout le temps."),
+    ("THE MOST FRAMES A SECOND SHOWN. 30 IS WHAT THE GAME RUNS AT ON THE CONSOLE. A CAP KEEPS FRAMES EVEN AND THE CARD COOLER. NONE: AS MANY AS THE PC MAKES.", "Le maximum d'images par seconde. 30 : comme sur console. Une limite rend le rythme régulier et la carte plus fraîche. Aucune : autant que le PC en fait."),
+    ("THE LINE AT THE TOP OF THE SCREEN WITH THE FRAME RATE AND THE TIME EACH FRAME TAKES.", "Le compteur en haut de l'écran : images par seconde et temps de chaque image."),
+    ("A PANEL OF NUMBERS: FRAME TIMES, CARD AND MEMORY USE, WHAT WAS SKIPPED OR IS WAITED FOR. F3 TURNS IT ON OR OFF WHILE YOU PLAY.", "Un panneau de chiffres : temps des images, carte, mémoire, ce qui est sauté ou attendu. F3 l'affiche ou le cache en jouant."),
+    ("ON: THE GAME FILLS THE SCREEN IN A WINDOW WITH NO BORDER. OFF: A NORMAL WINDOW YOU CAN MOVE AND RESIZE.", "Activé : le jeu remplit l'écran dans une fenêtre sans bordure. Désactivé : une fenêtre normale, à déplacer et redimensionner."),
+    ("AUTO: CONTROLLER PROMPTS, KEYBOARD ONES WHEN MOUSE AND KEYBOARD IS ON. GAMEPAD, DUALSENSE: CONTROLLERS ONLY. KEYBOARD: THE GAME ALWAYS SEES THE KEYBOARD AND MOUSE.", "Auto : boutons de manette, ou touches si clavier et souris est activé. Manette, DualSense : manettes seulement. Clavier : le jeu voit toujours clavier et souris."),
+    ("ON: THE MOUSE STAYS IN THE GAME WINDOW AND ITS POINTER IS HIDDEN WHILE YOU PLAY. OFF: THE POINTER STAYS FREE.", "Activé : la souris reste dans la fenêtre du jeu, pointeur caché en jouant. Désactivé : le pointeur reste libre."),
+    ("ON: PLAY WITH A KEYBOARD AND MOUSE (THE KEYS ARE IN KEY BINDINGS), AND THE GAME SHOWS KEYBOARD PROMPTS. OFF: CONTROLLERS ONLY, WITH CONTROLLER PROMPTS.", "Activé : jouer au clavier et à la souris (touches dans « Touches »), le jeu affiche les touches. Désactivé : manettes seulement, avec leurs boutons."),
+    ("ENTER OPENS THE LIST OF ACTIONS AND THEIR KEYS, TO PUT ANOTHER KEY OR MOUSE BUTTON ON ONE. NEEDS MOUSE AND KEYBOARD ON.", "Entrée ouvre la liste des actions et de leurs touches, pour en changer une. Demande « Clavier et souris » activé."),
+    ("ON: THE GAME SWINGS THE CAMERA BACK BEHIND A VEHICLE YOU DRIVE. OFF: THE CAMERA STAYS WHERE YOU TURNED IT.", "Activé : la caméra revient derrière le véhicule conduit. Désactivé : elle reste où vous l'avez tournée."),
+    ("ON: AN ENGLISH KEYBOARD LAYOUT IS USED IN THE GAME WINDOW, SO ANOTHER LANGUAGE INPUT DOES NOT TAKE THE KEYS.", "Activé : disposition de clavier anglaise dans le jeu, pour qu'une saisie d'une autre langue ne prenne pas les touches."),
+    ("WHICH GRAPHICS CARD RUNS THE GAME, ON A PC WITH MORE THAN ONE. AUTO LETS WINDOWS AND THE GAME PICK.", "La carte graphique qui fait tourner le jeu, sur un PC qui en a plusieurs. Auto : Windows et le jeu choisissent."),
+    ("WHICH CONSOLE THE GAME RUNS AS. SERIES X: MORE DETAIL AT A BIGGER SIZE. SERIES S: LESS DETAIL, SMALLER, FASTER ON SMALLER CARDS.", "La console imitée. Series X : plus de détails, image plus grande. Series S : moins de détails, plus petite, plus rapide sur les petites cartes."),
+    ("THE SIZE THE GAME DRAWS AT AS A SERIES X. SMALLER IS FASTER. 1080P TO 1440P: DRAWN AT 1080P, SHOWN AT 1440P.", "La taille de rendu en Series X : plus petit est plus rapide. 1080p vers 1440p : dessiné en 1080p, affiché en 1440p."),
+    ("THE DLSS MODEL THAT UPSCALES. DEFAULT: THE ONE THE GAME SHIPS WITH. AUTO: WHAT NVIDIA ADVISES FOR THE DLSS MODE. OR PICK ONE YOURSELF.", "Le modèle DLSS qui agrandit l'image. Par défaut : celui du jeu. Auto : celui que NVIDIA conseille pour le mode choisi. Ou choisissez-le."),
+    ("LIGHT FOR PLACES THE GAME LIGHTS WITH ITS RAY TRACING, MADE WITHOUT IT. HIGHER IS BRIGHTER IN SHADE. OFF: NONE, SO ROOMS AND SHADOWS ARE DARKER.", "Une lumière pour ce que le jeu éclaire par ray tracing, faite sans lui. Plus haut : plus clair à l'ombre. Désactivé : pièces et ombres plus sombres."),
+    ("ON: PLAIN GRAY LIGHT WHERE THE LIGHT ESTIMATE HAS NONE, IN PLACE OF A COLOURED CAST. NO EFFECT WITH RAY TRACING ON OR LIGHT ESTIMATE OFF.", "Activé : une lumière grise neutre là où l'estimation n'en a pas, au lieu d'une teinte. Sans effet avec le ray tracing ou l'estimation désactivée."),
+    ("ON: REFLECTIONS GET A STAND-IN FOR WHAT THEY WOULD SHOW, IN PLACE OF THE SKY. IT CAN TAKE ODD COLOURS: OFF IF REFLECTIONS LOOK WRONG.", "Activé : les reflets montrent une approximation au lieu du ciel. Les couleurs peuvent être étranges : désactivez si les reflets semblent faux."),
+    ("THE MOST LIGHT THE FOG AND HAZE MAY HAVE. LOWER KEEPS FOG FROM GLOWING TOO BRIGHT. NONE: AS THE GAME MAKES IT.", "La lumière maximale du brouillard et de la brume. Plus bas évite un brouillard trop lumineux. Aucune : comme le jeu le fait."),
+    ("THE RAY TRACING OF THE GAME: LIGHT, SHADOWS, REFLECTIONS. LOOKS BEST, BUT SLOWER, AND IT NEEDS MORE CARD MEMORY. OFF: LIGHT ESTIMATE STANDS IN.", "Le ray tracing du jeu : lumière, ombres, reflets. Le plus beau, mais plus lent et plus gourmand en mémoire vidéo. Désactivé : l'estimation de la lumière le remplace."),
+    ("ON: THE WATER GETS THE LIGHT OF ITS OWN DEPTH. OFF: THE WATER IS DARKER AND BLUER, A LITTLE FASTER.", "Activé : l'eau prend la lumière de sa profondeur. Désactivé : l'eau est plus sombre et plus bleue, un peu plus rapide."),
+    ("LEFT OUT: TWO STEPS OF THE GAME ARE SKIPPED, THE FACE RELOCATION AND THE HEAT HAZE. FASTER, AND THEY BROKE THE PICTURE ON SOME CARDS. RUN: THE GAME DOES BOTH.", "Ignorés : deux étapes du jeu sont sautées, le replacement des visages et la brume de chaleur. Plus rapide, et elles abîmaient l'image sur certaines cartes. Exécutés : le jeu fait les deux."),
+    ("ON: PIXELS HIDDEN BEHIND OTHERS ARE DROPPED BEFORE THEY ARE COLOURED, AS ON THE CONSOLE. FASTER. OFF IS FOR TESTS.", "Activé : les pixels cachés derrière d'autres sont écartés avant d'être colorés, comme sur console. Plus rapide. Désactivé : pour des tests."),
+    ("ON: WHAT SHADERS WRITE INTO BIG BUFFERS STAYS ON THE CARD, NOT COPIED BACK TO THE PC EACH FRAME. FASTER. OFF ONLY TO TEST A MISSING PART OF THE PICTURE.", "Activé : ce que les shaders écrivent dans les gros tampons reste sur la carte, sans recopie à chaque image. Plus rapide. Désactivé : seulement pour tester un morceau d'image absent."),
+    ("ON: MEMORY THE GAME MAPS TWICE IS KEPT AS COPIES, NOT AS WINDOWS VIEWS, WHICH FROZE THE GAME AT CUTS.", "Activé : la mémoire que le jeu projette deux fois est gardée en copies, pas en vues Windows, qui figeaient le jeu aux changements de plan."),
+    ("ON: A TEXTURE STILL LOADING IS SHOWN WITH WHAT IS THERE, NOT WAITED FOR. FEWER STALLS, A BLURRY TEXTURE FOR A MOMENT.", "Activé : une texture en cours de chargement est affichée telle quelle, sans l'attendre. Moins d'à-coups, une texture floue un instant."),
+    ("TEXTURES THE GAME PAINTS AGAIN WITHOUT SAYING SO ARE LOOKED AT THIS OFTEN. OFTENER SHOWS CHANGES SOONER, BUT COSTS TIME. OFF: THE USUAL CHECKS.", "Fréquence de vérification des textures que le jeu repeint sans le dire. Plus souvent montre les changements plus tôt, mais coûte du temps. Désactivé : les vérifications habituelles."),
+    ("SENDS THE DRAWING OF THE GAME TO THE CARD FROM A THREAD OF OURS. HIGHER STAGES ARE FASTER, AND MAY SHOW BROKEN TRIANGLES ON SOME PCS: LOWER IT IF THEY DO.", "Envoie les dessins du jeu à la carte depuis un fil à part. Plus haut est plus rapide, mais peut montrer des triangles cassés sur certains PC : baissez alors."),
+    ("STEPS THAT WAITED FOR THE CARD ON THE CPU ARE DONE ON THE CARD IN ORDER. HIGHER STAGES ARE FASTER: LOWER IT IF THE PICTURE BREAKS.", "Les étapes qui attendaient la carte côté processeur sont faites sur la carte, dans l'ordre. Plus haut est plus rapide : baissez si l'image se casse."),
+    ("ON: A FILL THAT READS WHAT A COPY JUST WROTE TAKES IT FROM THE CARD, NOT AFTER A WAIT. FASTER ON SOME PCS.", "Activé : un remplissage qui lit ce qu'une copie vient d'écrire le prend sur la carte, sans attente. Plus rapide sur certains PC."),
+    ("ON: THE WAITS BETWEEN GPU WORK COVER ONLY WHAT IS USED, NOT EVERYTHING. CAN BE FASTER. A TEST: OFF IF THE PICTURE BREAKS.", "Activé : les attentes entre travaux de la carte ne couvrent que ce qui sert. Peut être plus rapide. Un essai : désactivez si l'image se casse."),
+    ("DRAWS THE GAME HAS THE CARD WORK OUT ARE SENT IN BATCHES. HIGHER STAGES BATCH MORE: FASTER. LOWER IT IF PARTS OF THE PICTURE GO MISSING.", "Les dessins que la carte calcule elle-même sont envoyés par lots. Plus haut regroupe plus : plus rapide. Baissez si des morceaux d'image manquent."),
+    ("THE SMALLEST GAME BUFFER CHECKED FOR CHANGES ON THE CARD IN PLACE OF THE CPU. 64 CHECKS MORE OF THEM THERE: LESS CPU TIME, MORE CARD MEMORY.", "Le plus petit tampon dont les changements sont vérifiés sur la carte plutôt que par le processeur. 64 en vérifie plus là : moins de processeur, plus de mémoire vidéo."),
+    ("ON: THE SMALL GRAPHICS HEAP OF THE GAME LIVES IN CARD MEMORY IN PLACE, NOT AS COPIES. A TEST: OFF IF THE PICTURE BREAKS.", "Activé : le petit tas graphique du jeu vit en place dans la mémoire vidéo, pas en copies. Un essai : désactivez si l'image se casse."),
+    ("ON: THE DRAWING CALLS OF THE GAME ARE RECORDED ON OUR THREADS. USUALLY FASTER. FRAME GENERATION NEEDS IT, OR ASYNC SUBMIT.", "Activé : les appels de dessin du jeu sont enregistrés sur nos fils. Souvent plus rapide. La génération d'images en a besoin, ou de l'envoi asynchrone."),
+    ("HOW MANY PARTS OF THE GAME WORK ARE SENT TO THE CARD AS ONE. 8 SENDS FEWER, BIGGER PIECES: LESS CPU TIME.", "Combien de morceaux du travail du jeu partent ensemble vers la carte. 8 envoie moins de morceaux, plus gros : moins de processeur."),
+    ("ON: WORK FOR THE CARD IS SENT FROM A THREAD OF OURS, IN ORDER. LETS FRAME GENERATION RUN WITH THIN LISTS OFF.", "Activé : le travail de la carte part d'un fil à part, dans l'ordre. Permet la génération d'images avec « Listes fines » désactivé."),
+    ("SAVES THESE SETTINGS AND STARTS THE GAME AGAIN WITH THEM. PROGRESS SINCE YOUR LAST GAME SAVE IS LOST.", "Enregistre ces réglages et relance le jeu avec eux. La progression depuis votre dernière sauvegarde est perdue."),
+    ("SAVES THESE SETTINGS FOR THE NEXT START. EACH CHANGE IS SAVED AS YOU MAKE IT TOO: THIS ONLY MAKES SURE.", "Enregistre ces réglages pour le prochain lancement. Chaque changement l'est déjà : c'est une simple assurance."),
+    ("DELETES YOUR SAVED SETTINGS: THE LAUNCHER DEFAULTS COME BACK AT THE NEXT START. YOUR GAME SAVES ARE KEPT.", "Efface vos réglages enregistrés : ceux par défaut reviennent au prochain lancement. Vos sauvegardes de jeu sont gardées."),
+    ("CLOSES THIS MENU. CHANGES ARE SAVED AS YOU MAKE THEM.", "Ferme ce menu. Les changements sont enregistrés au fur et à mesure."),
+    ("THE KEY OR MOUSE BUTTON PRESSED REPLACES THE LINE KEYS. ESC CANCELS. LEFT/RIGHT CHANGES THE SENSITIVITY. SAVED TO BINDINGS.INI AND USED AT ONCE.", "La touche ou le bouton de souris pressé remplace celui de la ligne. Échap annule. Gauche/Droite règle la sensibilité. Enregistré dans bindings.ini, actif tout de suite."),
+];
+
+/// The menu's lines about the line picked, in French: the whole paragraph if it is known, wrapped
+/// again to the box, else line by line.
+fn about_fr(lines: &[&str]) -> Vec<String> {
+    let joined = lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    match ABOUT_FR.iter().find(|(en, _)| *en == joined) {
+        Some((_, fr)) => vec![(*fr).to_owned()],
+        None => lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).map(fr).collect(),
+    }
 }
 
 /// `"SOME WORDS (RTX 40)"` as `"Some words (RTX 40)"`: names that stay in capitals stay so.
@@ -512,11 +687,16 @@ fn sentence(s: &str) -> String {
 /// three lines about the line picked, a note and the link). `None`: lines it does not know.
 fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
     let n = lines.len();
-    if n < 9 || !lines[0].starts_with("SETTINGS") {
-        return None;
-    }
+    // The settings, and the two lists they open (key bindings, saves to import).
+    let title = match lines.first().map(String::as_str) {
+        Some(t) if n >= 9 && t.starts_with("SETTINGS") => "Réglages",
+        Some(t) if n >= 9 && t.starts_with("KEY BINDINGS") => "Touches",
+        Some(t) if n >= 9 && t.starts_with("IMPORT SAVE") => "Importer une sauvegarde",
+        _ => return None,
+    };
     let rows: Vec<Row<'_>> = lines[3..n - 6].iter().map(|l| row(l)).collect();
-    let mut about: Vec<String> = lines[n - 5..n - 2].iter().map(|l| l.trim()).filter(|l| !l.is_empty()).map(fr).collect();
+    let raw: Vec<&str> = lines[n - 5..n - 2].iter().map(String::as_str).collect();
+    let mut about: Vec<String> = about_fr(&raw);
     // The line SixM adds (settings for this PC): what SixM found on this PC and chose (`SIXM_PC`).
     let for_pc = rows.iter().any(|r| matches!(r, Row::Action { picked: true, label: FOR_PC }));
     if for_pc && about.is_empty() {
@@ -529,7 +709,7 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
     let (note, link) = (lines[n - 2].trim(), lines[n - 1].trim());
     let (w, h) = (PANEL.0 as f32, PANEL.1 as f32);
 
-    frame(p, false, "Chaque changement est enregistré tout de suite");
+    frame(p, title, false, if title == "Réglages" { "Chaque changement est enregistré tout de suite" } else { "Échap : retour aux réglages" });
 
     // The list.
     let mut was_setting = false;
@@ -572,6 +752,18 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
                 p.chevron(w - PAD - 8.0, y + 1.0, 4.0, 1, if picked { TEXT } else { FAINT });
                 was_setting = false;
             }
+            Row::Pair { picked, label, value } => {
+                if picked {
+                    picked_row(p, top);
+                }
+                p.text(Face::Label, PAD + 4.0, y, &fr(label), if picked { TEXT } else { LABEL });
+                let shown = fr(value);
+                let pw = p.width(Face::Value, &shown) + 28.0;
+                let (x1, x0) = (w - PAD - 2.0, w - PAD - 2.0 - pw);
+                p.rect((x0, y - 11.0, x1, y + 11.0), 6.0, if picked { ACCENT } else { PILL }, 1.0);
+                p.text(Face::Value, x0 + 14.0, y - 0.5, &shown, if picked { ON_ACCENT } else { TEXT });
+                was_setting = true;
+            }
             Row::Empty => {}
         }
     }
@@ -579,14 +771,14 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
     let first_label = rows.iter().find_map(|r| if let Row::Setting { label, .. } = r { Some(*label) } else { None });
     let last_action = rows.iter().rev().find_map(|r| match r {
         Row::Action { label, .. } => Some(*label),
-        Row::Setting { .. } => Some(""),
+        Row::Setting { .. } | Row::Pair { .. } => Some(""),
         Row::Empty => None,
     });
     let shown = rows.len().min(MAX_ROWS) as f32;
-    if first_label.is_some_and(|l| l != "DLSS") && matches!(rows.first(), Some(Row::Setting { .. })) {
+    if title == "Réglages" && first_label.is_some_and(|l| l != FIRST_SETTING) && matches!(rows.first(), Some(Row::Setting { .. })) {
         p.chevron(w - 13.0, ROWS_TOP + 8.0, 4.0, -2, MUTED);
     }
-    if last_action.is_some_and(|l| l != "CLOSE") {
+    if title == "Réglages" && last_action.is_some_and(|l| l != "CLOSE") {
         p.chevron(w - 13.0, ROWS_TOP + shown * ROW - 8.0, 4.0, 2, MUTED);
     }
 
@@ -595,7 +787,12 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
 
     // The note: what was just done, else what the marks mean.
     let y = ib + 24.0;
-    if note.starts_with("* = CHANGED") || note.is_empty() {
+    if (note.starts_with("* = CHANGED") || note.is_empty()) && title != "Réglages" {
+        // The lists: nothing to explain under them.
+    } else if let Some(count) = note.strip_suffix(" IN SAVES") {
+        p.rect((PAD + 1.0, y - 5.0, PAD + 11.0, y + 5.0), 5.0, LIVE, 1.0);
+        p.text(Face::Small, PAD + 18.0, y, &format!("{count} sauvegarde(s) dans SAVES"), TEXT);
+    } else if note.starts_with("* = CHANGED") || note.is_empty() {
         p.rect((PAD + 2.0, y - 4.0, PAD + 10.0, y + 4.0), 4.0, CHANGED, 1.0);
         let mut x = PAD + 18.0;
         x += p.text(Face::Small, x, y, "Modifié : appliqué au prochain lancement", MUTED) + 24.0;
@@ -603,15 +800,20 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
         p.tag_right(x + tag, y, "DIRECT", LIVE);
         p.text(Face::Small, x + tag + 8.0, y, "appliqué tout de suite", MUTED);
     } else {
-        let colour = if ["COULD NOT", "FAILED", "NO FOLDER"].iter().any(|k| note.contains(k)) {
+        let colour = if ["COULD NOT", "FAILED", "NO FOLDER", "NOTHING TO", "NO SAVE", "CANNOT"].iter().any(|k| note.contains(k)) {
             DANGER
-        } else if note.starts_with("ENTER AGAIN") {
+        } else if note.starts_with("ENTER AGAIN") || note.starts_with("RESTART REQUIRED") || note.starts_with("TURN ON") {
             CHANGED
         } else {
             ACCENT
         };
         p.rect((PAD + 1.0, y - 5.0, PAD + 11.0, y + 5.0), 5.0, colour, 1.0);
-        let note = p.fit(Face::Small, &fr(note), w - 2.0 * PAD - 18.0);
+        // « MOVE BACK: S » (a key just bound): the name in French, the key as it is.
+        let said = match note.split_once(": ") {
+            Some((name, key)) if fr(note) == sentence(note) && !key.contains(' ') => format!("{} : {key}", fr(name)),
+            _ => fr(note),
+        };
+        let note = p.fit(Face::Small, &said, w - 2.0 * PAD - 18.0);
         p.text(Face::Small, PAD + 18.0, y, &note, TEXT);
     }
 
@@ -623,7 +825,7 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
 }
 
 /// The panel, its header (title, the two tabs, the keys that close it) and the line under it.
-fn frame<T: Text>(p: &mut Painter<'_, T>, character: bool, subtitle: &str) {
+fn frame<T: Text>(p: &mut Painter<'_, T>, title: &str, character: bool, subtitle: &str) {
     let w = PANEL.0 as f32;
     p.canvas.gradient(BG_TOP, BG_BOTTOM);
     p.ring((0.0, 0.0, w, PANEL.1 as f32), RADIUS, BORDER);
@@ -632,7 +834,7 @@ fn frame<T: Text>(p: &mut Painter<'_, T>, character: bool, subtitle: &str) {
         let a = 1.0 - i as f32 / 24.0;
         p.rect((w * i as f32 / 24.0, 0.0, w * (i + 1) as f32 / 24.0, 3.0), 0.0, ACCENT, a * a);
     }
-    p.text(Face::Title, PAD, 36.0, if character { "Personnage" } else { "Réglages" }, TEXT);
+    p.text(Face::Title, PAD, 36.0, title, TEXT);
     let close = p.width(Face::Small, "Fermer");
     p.text_right(Face::Small, w - PAD, 36.0, "Fermer", MUTED);
     let esc = p.width(Face::Tiny, "ÉCHAP") + 14.0;
@@ -684,9 +886,11 @@ fn about_box<T: Text>(p: &mut Painter<'_, T>, about: &[String]) -> f32 {
         p.rect((PAD, it, w - PAD, ib), 10.0, INFO, 1.0);
         p.rect((PAD, it + 10.0, PAD + 3.0, ib - 10.0), 1.5, LIVE, 1.0);
         let gap = 22.0;
+        let room = w - 2.0 * PAD - 32.0;
+        let about = p.wrap(Face::Small, about, room, 3);
         let start = (it + ib) / 2.0 - gap * (about.len() as f32 - 1.0) / 2.0;
         for (i, l) in about.iter().enumerate() {
-            let line = p.fit(Face::Small, l, w - 2.0 * PAD - 32.0);
+            let line = p.fit(Face::Small, l, room);
             p.text(Face::Small, PAD + 18.0, start + i as f32 * gap, &line, LABEL);
         }
     } else {
@@ -719,7 +923,7 @@ fn about_box<T: Text>(p: &mut Painter<'_, T>, about: &[String]) -> f32 {
 fn character_page<T: Text>(p: &mut Painter<'_, T>) -> Option<()> {
     let view = crate::sixm_character::view();
     let (w, h) = (PANEL.0 as f32, PANEL.1 as f32);
-    frame(p, true, &view.subtitle);
+    frame(p, "Personnage", true, &view.subtitle);
     let first = view.rows.iter().position(|r| r.picked).unwrap_or(0).saturating_sub(MAX_ROWS - 3).min(view.rows.len().saturating_sub(MAX_ROWS));
     for (i, r) in view.rows.iter().skip(first).take(MAX_ROWS).enumerate() {
         let top = ROWS_TOP + i as f32 * ROW;
@@ -1078,6 +1282,14 @@ mod tests {
         }
         assert!(matches!(row("> SAVE FOR NEXT START"), Row::Action { picked: true, label: "SAVE FOR NEXT START" }));
         assert!(matches!(row(""), Row::Empty));
+    }
+
+    #[test]
+    fn the_lines_about_a_setting_are_said_in_french_as_one_paragraph() {
+        let about = about_fr(&["CLOSES THIS MENU. CHANGES ARE SAVED", "", "AS YOU MAKE THEM."]);
+        assert_eq!(about, vec!["Ferme ce menu. Les changements sont enregistrés au fur et à mesure.".to_owned()]);
+        assert_eq!(about_fr(&["SOMETHING NEW.", ""]), vec!["Something new.".to_owned()]);
+        assert!(matches!(row("> MOVE BACK                   S"), Row::Pair { picked: true, label: "MOVE BACK", value: "S" }));
     }
 
     #[test]

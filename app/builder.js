@@ -88,9 +88,9 @@ export const MENU_EDITS = [
     '            for (l, t, r, b) in skin::pieces(w, h, scale, line.is_some()) {\n                let part = D3D12_BOX { left: l, top: t, front: 0, right: r, bottom: b, back: 1 };\n                list.CopyTextureRegion(&to, x + l, y + t, 0, &from, Some(&part));\n            }\n'],
   // Deux lignes de plus avant « CLOSE » : la page « Personnage » (aussi par Tab, sixm_character.rs), et les
   // réglages que SixM recommande pour ce PC (SIXM_RECOMMENDED, hardware.js), enregistrés, puis le jeu relancé.
-  ['const ACTIONS: [&str; 5] =\n    ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "PRELOAD SHADERS (RESTARTS THE GAME)", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];\n',
-    'const ACTIONS: [&str; 7] = [\n    "SAVE AND RESTART NOW",\n    "SAVE FOR NEXT START",\n    "PRELOAD SHADERS (RESTARTS THE GAME)",\n    "RESET ALL TO PLAY DEFAULTS",\n    "CHARACTER (TAB)",\n    "SETTINGS FOR THIS PC (RESTARTS)",\n    "CLOSE",\n];\n'],
-  ['                    3 => self.reset(),\n', '                    3 => self.reset(),\n                    4 => crate::sixm_character::open_page(),\n                    5 => self.recommended(),\n'],
+  ['const ACTIONS: [&str; 8] = [\n    "SAVE AND RESTART NOW",\n    "SAVE FOR NEXT START",\n    "PRELOAD SHADERS (RESTARTS THE GAME)",\n    "CLEAR SHADER CACHE (RESTARTS THE GAME)",\n    "RESET ALL TO PLAY DEFAULTS",\n    "EXPORT SAVE (TO SAVES IN THE GAME FOLDER)",\n    "IMPORT SAVE (PICK FROM SAVES)",\n    "CLOSE",\n];\n',
+    'const ACTIONS: [&str; 10] = [\n    "SAVE AND RESTART NOW",\n    "SAVE FOR NEXT START",\n    "PRELOAD SHADERS (RESTARTS THE GAME)",\n    "CLEAR SHADER CACHE (RESTARTS THE GAME)",\n    "RESET ALL TO PLAY DEFAULTS",\n    "EXPORT SAVE (TO SAVES IN THE GAME FOLDER)",\n    "IMPORT SAVE (PICK FROM SAVES)",\n    "CHARACTER (TAB)",\n    "SETTINGS FOR THIS PC (RESTARTS)",\n    "CLOSE",\n];\n'],
+  ['                    RESET => self.reset(),\n', '                    RESET => self.reset(),\n                    7 => crate::sixm_character::open_page(),\n                    8 => self.recommended(),\n'],
   ['    /// Removes the settings file: the launcher\'s own settings at the next start.\n',
     `    /// SixM : les réglages qu'il recommande pour ce PC (\`SIXM_RECOMMENDED\`, \`NOM=valeur;...\`), enregistrés,
     /// puis le jeu relancé pour qu'ils s'appliquent.
@@ -110,7 +110,7 @@ export const MENU_EDITS = [
             return;
         }
         if self.save() {
-            self.restart(false);
+            self.restart(Then::Play);
         }
     }
 
@@ -118,8 +118,8 @@ export const MENU_EDITS = [
 `],
   // La page « Personnage » : ses touches, ses lignes, et le compte à rebours du repérage en haut de l'image.
   ['        self.warmup();\n', '        self.warmup();\n        if crate::sixm_character::tick() {\n            self.changed = true;\n        }\n'],
-  ['            let open = Self::open();\n            if vk == VK_F1 ',
-    '            let open = Self::open();\n            if open && crate::sixm_character::key(vk) {\n                self.changed = true;\n                continue;\n            }\n            if vk == VK_F1 '],
+  ['            let open = Self::open();\n            // Esc in the key bindings',
+    '            let open = Self::open();\n            if open && crate::sixm_character::key(vk) {\n                self.changed = true;\n                continue;\n            }\n            // Esc in the key bindings'],
   ['    fn lines(&self) -> Vec<String> {\n', '    fn lines(&self) -> Vec<String> {\n        if let Some(page) = crate::sixm_character::lines() {\n            return page;\n        }\n'],
   ['        let line = if open { None } else { fps_line() };\n', '        let line = if open { None } else { crate::sixm_character::banner().or_else(fps_line) };\n'],
 ];
@@ -204,8 +204,8 @@ export const DRAW_EDITS = [
   ['    pub(crate) fn draw_indexed(\n', SNAP_METHOD + '    pub(crate) fn draw_indexed(\n'],
   ['        let ready = self.prepare(list, false);\n',
     '        if crate::sixm_character::snapping() && self.depth != 0 && vertices >= 300 {\n            crate::sixm_character::snap(self.sixm_snap("draw", vertices, first, instances, None));\n        }\n        let ready = self.prepare(list, false);\n'],
-  ['        let ran = mesh_test() != 1\n            && mesh_kept(self.pipeline)\n',
-    '        // SixM : la capture, puis le personnage du joueur, masqué (crate::sixm_character).\n        if crate::sixm_character::snapping() && self.depth != 0 {\n            let name = crate::pipeline::host_pipeline(self.pipeline as This).map_or("", |p| p.name.as_str());\n            let part = crate::sixm_character::snap_mesh(name, x);\n            crate::sixm_character::snap(self.sixm_snap("mesh", x, 0, 1, Some(part)));\n        }\n        if crate::sixm_character::skip_mesh(crate::pipeline::host_pipeline(self.pipeline as This).map(|p| p.name.as_str()), x, self.depth != 0) {\n            return;\n        }\n        let ran = mesh_test() != 1\n            && mesh_kept(self.pipeline)\n'],
+  ['        let ran = if let Some(([x, y, z], _total)) = grid\n',
+    '        // SixM : la capture, puis le personnage du joueur, masqué (crate::sixm_character).\n        let sixm_groups = groups[0].saturating_mul(groups[1]).saturating_mul(groups[2]);\n        if crate::sixm_character::snapping() && self.depth != 0 {\n            let name = crate::pipeline::host_pipeline(self.pipeline as This).map_or("", |p| p.name.as_str());\n            let part = crate::sixm_character::snap_mesh(name, sixm_groups);\n            crate::sixm_character::snap(self.sixm_snap("mesh", sixm_groups, 0, 1, Some(part)));\n        }\n        if crate::sixm_character::skip_mesh(crate::pipeline::host_pipeline(self.pipeline as This).map(|p| p.name.as_str()), sixm_groups, self.depth != 0) {\n            return;\n        }\n        let ran = if let Some(([x, y, z], _total)) = grid\n'],
 ];
 
 /**

@@ -83,7 +83,7 @@ export function recommend(pc) {
   const fg = card && card.series >= 40; // génération d'images DLSS : RTX 40 et 50
   const settings = [
     { console: 'series-s', res: '1080to1440', dlss: card ? 'performance' : 'off', framegen: 0, fps: '30' },
-    { console: 'series-s', res: '1080to1440', dlss: 'performance', framegen: fg ? 2 : 0, fps: fg ? '60' : '30' },
+    { console: 'series-s', res: '1080to1440', dlss: 'ultraperformance', framegen: fg ? 2 : 0, fps: fg ? '60' : '30' },
     { console: 'series-x', res: '1080to1440', dlss: 'performance', framegen: fg ? 2 : 0, fps: fg ? '120' : '30' },
     { console: 'series-x', res: '1440', dlss: fg ? 'balanced' : 'performance', framegen: fg ? 2 : 0, fps: fg ? '1000' : '60' },
     { console: 'series-x', res: '1440', dlss: 'quality', framegen: fg ? (card.series >= 50 ? 3 : 2) : 0, fps: '1000' },
@@ -91,7 +91,7 @@ export function recommend(pc) {
   return { tier, label: TIERS[tier], ...settings };
 }
 
-const DLSS = { off: 'sans DLSS', dlaa: 'DLAA', quality: 'DLSS Qualité', balanced: 'DLSS Équilibré', performance: 'DLSS Performance' };
+const DLSS = { off: 'sans DLSS', dlaa: 'DLAA', quality: 'DLSS Qualité', balanced: 'DLSS Équilibré', performance: 'DLSS Performance', ultraperformance: 'DLSS Ultra performance' };
 const RES = { 1440: '2560×1440', '1080to1440': '1080p vers 1440p', '4k': '3840×2160' };
 
 /** Ce que le menu F1 en dit (SIXM_PC : trois lignes séparées par « | ») et applique (SIXM_RECOMMENDED). */

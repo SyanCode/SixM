@@ -90,7 +90,7 @@ export const PORTS = [
   },
   {
     id: 'victory-nvidia', name: 'VIctory-NVIDIA', author: 'trustno1-coder',
-    repo: 'https://github.com/trustno1-coder/VIctory-NVIDIA.git', pinned: '64d4931b3dd90305134512b805fc98f04119fb6e',
+    repo: 'https://github.com/trustno1-coder/VIctory-NVIDIA.git', pinned: 'f889bb076fa884fff8d2b6f0b50ac86f72abfd98',
     url: 'https://github.com/trustno1-coder/VIctory-NVIDIA',
     description: 'Fork de VIctory optimisé pour les cartes NVIDIA GeForce RTX : DLSS, génération d\'images DLSS (RTX 40 et 50) ou FSR 3, menu de réglages F1, statistiques F3. Les fichiers DLSS de NVIDIA ne sont pas fournis. 32 Go de RAM conseillés.',
     tags: ['NVIDIA RTX', 'DLSS'],
@@ -114,7 +114,7 @@ export const PORTS = [
       }
       return [
         'play', exe, ...(console === 'series-s' ? ['--series-s'] : []), '--res', v.native1440p ? '1440' : '4k',
-        '--dlss', v.dlss ? v.dlssMode : 'off', ...(v.frameGen ? [] : ['--no-framegen-ready']), '--fps', v.fps, ...start,
+        '--dlss', v.dlss ? v.dlssMode : 'off', ...(v.frameGen ? ['--framegen-ready'] : []), '--fps', v.fps, ...start,
       ];
     },
     options: [
@@ -140,12 +140,12 @@ export const PORTS = [
       },
       {
         id: 'dlssMode', type: 'choice', label: 'Mode DLSS', default: 'quality',
-        choices: [['dlaa', 'DLAA'], ['quality', 'Qualité'], ['balanced', 'Équilibré'], ['performance', 'Performance']],
+        choices: [['dlaa', 'DLAA'], ['quality', 'Qualité'], ['balanced', 'Équilibré'], ['performance', 'Performance'], ['ultraperformance', 'Ultra performance']],
         description: 'Utilisé seulement quand le DLSS est activé.',
       },
       {
-        id: 'frameGen', type: 'bool', label: 'Génération d\'images', default: true,
-        description: 'Prête mais éteinte au départ : le menu F1 l\'allume. DLSS sur RTX 40 et 50, sinon FSR 3 (2× au plus, DLL d\'AMD à fournir).',
+        id: 'frameGen', type: 'bool', label: 'Génération d\'images prête', default: false,
+        description: 'Prête mais éteinte au départ, pour l\'allumer dans le menu F1 en jouant. Coûte des images par seconde même éteinte (14 au lieu de 20 sur une RTX 5070 Ti) : désactivée par défaut. DLSS sur RTX 40 et 50, sinon FSR 3 ou 4.',
       },
       {
         id: 'fps', type: 'choice', label: 'Limite d\'images/s', default: '1000',

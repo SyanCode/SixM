@@ -39,7 +39,8 @@ test('options de lancement : variables d\'environnement du portage', () => {
   const FULL = ['--set', 'VICTORY_FULLSCREEN=1'];
   assert.deepEqual(portArgs(nv, {}, 'D:\\Jeu\\game.exe', 'series-x'), ['play', 'D:\\Jeu\\game.exe', '--res', '1440', '--dlss', 'quality', '--fps', '1000', ...FULL]);
   assert.deepEqual(portArgs(nv, { dlss: false, frameGen: false, native1440p: false, fps: '60', dlssMode: 'ultra', fullscreen: false }, 'g.exe', 'series-s'),
-    ['play', 'g.exe', '--series-s', '--res', '4k', '--dlss', 'off', '--no-framegen-ready', '--fps', '60'], 'plein écran laissé au menu F1');
+    ['play', 'g.exe', '--series-s', '--res', '4k', '--dlss', 'off', '--fps', '60'], 'plein écran laissé au menu F1');
+  assert.ok(portArgs(nv, { auto: false, frameGen: true }, 'g.exe', 'series-x').includes('--framegen-ready'), 'génération d\'images prête sur demande seulement');
   assert.deepEqual(portArgs(nv, {}, 'g.exe', 'series-x', null, { firstRun: true }).slice(-3), [...FULL, '--preload'], 'shaders préparés au premier lancement');
   assert.ok(!portArgs(nv, { preload: false }, 'g.exe', 'series-x', null, { firstRun: true }).includes('--preload'));
   assert.equal(portArgs(nv, { dlssMode: 'balanced' }, 'g.exe', 'series-x')[5], 'balanced');
