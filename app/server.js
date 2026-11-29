@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { queryServer } from '../client/address.js';
 import { linkSupported, pickPath, startLink } from '../client/link.js';
 import { isExe, VictoryBuilder } from './builder.js';
+import { characterEnv, localModels, watchCharacter } from './character.js';
 import { detect, menuEnv, summary } from './hardware.js';
 import { Hosts, lanAddress } from './hosts.js';
 import { Discovery, fetchDirectories } from './discovery.js';
@@ -18,6 +19,7 @@ import { Updater } from './updater.js';
 import { openExternal } from './window.js';
 
 const UI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATIC = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
@@ -92,9 +94,15 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
   // Ce PC, lu une fois en arrière-plan : réglages adaptés de VIctory-NVIDIA, et la ligne du menu F1 qui les remet.
   let pc = null;
   detect().then((value) => { pc = value; }, () => {});
+  // La page « Personnage » du menu F1 : modèles proposés (ceux du serveur rejoint, sinon ceux de SixM), et
+  // l'avatar qu'elle enregistre, envoyé au serveur (ce que les autres joueurs voient).
+  const characterFile = path.join(dataDir, 'character.txt');
+  const models = () => (session.client?.models && Object.keys(session.client.models).length ? Object.keys(session.client.models) : localModels(path.join(ROOT, 'resources')));
+  const character = watchCharacter(characterFile, (avatar) => { if (session.status === 'connected') session.client?.setAvatar(avatar); });
   const launchEnv = () => ({
     ...portEnv(portOf(settings.value.port), settings.value.portOptions[settings.value.port], found(settings.value.port, true)),
     ...menuEnv(pc),
+    ...characterEnv(characterFile, models()),
     ...(settings.value.scanner && { SIXM_SCANNER: '1' }), // lu par le module SixM au lancement du jeu
   });
   const launchArgs = (exe, console) => portArgs(portOf(settings.value.port), settings.value.portOptions[settings.value.port], exe, console, pc);
@@ -145,6 +153,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     session.connect({ address, password, name: settings.value.name, identity: settings.value.identity, adapter: victory ? 'victory' : 'mock' })
       .then(async (ok) => {
         if (!ok) return;
+        character.again(); // l'avatar choisi dans le menu F1, pour ce serveur aussi
         settings.remember(address);
         if (game && !launcher.pid) launcher.launch(settings.value.victory, game, launchEnv(), launchArgs);
         if (game) session.useModule(launcher.bridge);
@@ -329,6 +338,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     url: `${origin}/#${token}`,
     close: async () => {
       clearInterval(attachTimer);
+      character.stop();
       discovery.stop();
       clearInterval(updateTimer);
       await Promise.all([...builders.values()].map((b) => b.close()));

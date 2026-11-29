@@ -10,6 +10,7 @@ export const REPO = 'https://github.com/Marvisak/VIctory.git';
 export const PINNED = '13f91caee25f2fdf2c062be5f7a27f058e51cbca';
 const MODULE = fileURLToPath(new URL('../integrations/victory/sixm-bridge', import.meta.url));
 const SKIN = fileURLToPath(new URL('../integrations/victory/menu-skin/skin.rs', import.meta.url));
+const CHARACTER = fileURLToPath(new URL('../integrations/victory/menu-skin/character.rs', import.meta.url));
 const NEEDED_GB = 5; // mesuré : 0,4 Go de compilation, plus la version de Rust épinglée par VIctory
 const MAX_LOG = 400;
 const MAX_REPORT = 1 << 20; // journal copié : le dernier Mio
@@ -53,18 +54,20 @@ export function hideWarnings() {
 }
 
 /**
- * Fichiers du module SixM et leur empreinte. skin : l'apparence SixM du menu F1 (voir skinMenu), comptée
- * dans l'empreinte pour qu'un changement fasse recompiler.
+ * Fichiers du module SixM et leur empreinte. skin : l'apparence SixM du menu F1 ; character : le personnage du
+ * joueur repéré et masqué, et la page « Personnage » (voir skinMenu). Comptés dans l'empreinte pour qu'un
+ * changement fasse recompiler.
  */
-export function moduleSource(dir = MODULE, skinFile = SKIN) {
+export function moduleSource(dir = MODULE, skinFile = SKIN, characterFile = CHARACTER) {
   const files = ['Cargo.toml', ...fs.readdirSync(path.join(dir, 'src')).filter((f) => f.endsWith('.rs')).sort().map((f) => `src/${f}`)]
     .map((name) => ({ name, data: fs.readFileSync(path.join(dir, name)) }));
-  let skin = null;
-  try { skin = fs.readFileSync(skinFile); } catch { /* pas d'apparence : le menu d'origine */ }
+  const read = (f) => { try { return fs.readFileSync(f); } catch { return null; } };
+  const skin = read(skinFile), character = skin && read(characterFile);
   const hash = crypto.createHash('sha256');
+  const extra = [...(skin ? [{ name: 'menu-skin/skin.rs', data: skin }] : []), ...(character ? [{ name: 'menu-skin/character.rs', data: character }] : [])];
   // Fins de ligne normalisées : même empreinte quel que soit le checkout git.
-  for (const f of [...files, ...(skin ? [{ name: 'menu-skin/skin.rs', data: skin }] : [])]) hash.update(`${f.name}\n`).update(f.data.toString('utf8').replaceAll('\r\n', '\n'));
-  return { files, skin, id: hash.digest('hex').slice(0, 12) };
+  for (const f of [...files, ...extra]) hash.update(`${f.name}\n`).update(f.data.toString('utf8').replaceAll('\r\n', '\n'));
+  return { files, skin, character, id: hash.digest('hex').slice(0, 12) };
 }
 
 /**
@@ -79,14 +82,15 @@ export const MENU_EDITS = [
     '        let picture = skin::paint(lines, self.scale, self.format, self.pitch as usize).unwrap_or_else(|| painted(lines, self.scale, colours, self.pitch as usize));\n'],
   ['            Some(l) => ((l.len() as u32 * CELL.0 + 2 * RIM) * scale, (CELL.1 + 2 * RIM) * scale),\n',
     '            Some(l) => skin::line_size(scale).unwrap_or(((l.len() as u32 * CELL.0 + 2 * RIM) * scale, (CELL.1 + 2 * RIM) * scale)),\n'],
-  ['        let (x, y) = if line.is_some() { (0, 0) } else ', '        let (x, y) = if line.is_some() { skin::corner(scale, (width - w, height - h)) } else '],
+  ['        let (x, y) = if line.is_some() { (0, 0) } else { ((width - w) / 2, (height - h) / 2) };\n',
+    '        let (x, y) = if line.is_some() { skin::corner(scale, (width - w, height - h)) } else { skin::place(scale, (width - w, height - h)) };\n'],
   ['            let part = D3D12_BOX { left: 0, top: 0, front: 0, right: w, bottom: h, back: 1 };\n            list.CopyTextureRegion(&to, x, y, 0, &from, Some(&part));\n',
     '            for (l, t, r, b) in skin::pieces(w, h, scale, line.is_some()) {\n                let part = D3D12_BOX { left: l, top: t, front: 0, right: r, bottom: b, back: 1 };\n                list.CopyTextureRegion(&to, x + l, y + t, 0, &from, Some(&part));\n            }\n'],
-  // Une ligne de plus avant « CLOSE » : les réglages que SixM recommande pour ce PC (SIXM_RECOMMENDED,
-  // hardware.js), enregistrés, puis le jeu relancé.
+  // Deux lignes de plus avant « CLOSE » : la page « Personnage » (aussi par Tab, sixm_character.rs), et les
+  // réglages que SixM recommande pour ce PC (SIXM_RECOMMENDED, hardware.js), enregistrés, puis le jeu relancé.
   ['const ACTIONS: [&str; 5] =\n    ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "PRELOAD SHADERS (RESTARTS THE GAME)", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];\n',
-    'const ACTIONS: [&str; 6] = [\n    "SAVE AND RESTART NOW",\n    "SAVE FOR NEXT START",\n    "PRELOAD SHADERS (RESTARTS THE GAME)",\n    "RESET ALL TO PLAY DEFAULTS",\n    "SETTINGS FOR THIS PC (RESTARTS)",\n    "CLOSE",\n];\n'],
-  ['                    3 => self.reset(),\n', '                    3 => self.reset(),\n                    4 => self.recommended(),\n'],
+    'const ACTIONS: [&str; 7] = [\n    "SAVE AND RESTART NOW",\n    "SAVE FOR NEXT START",\n    "PRELOAD SHADERS (RESTARTS THE GAME)",\n    "RESET ALL TO PLAY DEFAULTS",\n    "CHARACTER (TAB)",\n    "SETTINGS FOR THIS PC (RESTARTS)",\n    "CLOSE",\n];\n'],
+  ['                    3 => self.reset(),\n', '                    3 => self.reset(),\n                    4 => crate::sixm_character::open_page(),\n                    5 => self.recommended(),\n'],
   ['    /// Removes the settings file: the launcher\'s own settings at the next start.\n',
     `    /// SixM : les réglages qu'il recommande pour ce PC (\`SIXM_RECOMMENDED\`, \`NOM=valeur;...\`), enregistrés,
     /// puis le jeu relancé pour qu'ils s'appliquent.
@@ -112,24 +116,50 @@ export const MENU_EDITS = [
 
     /// Removes the settings file: the launcher's own settings at the next start.
 `],
+  // La page « Personnage » : ses touches, ses lignes, et le compte à rebours du repérage en haut de l'image.
+  ['        self.warmup();\n', '        self.warmup();\n        if crate::sixm_character::tick() {\n            self.changed = true;\n        }\n'],
+  ['            let open = Self::open();\n            if vk == VK_F1 ',
+    '            let open = Self::open();\n            if open && crate::sixm_character::key(vk) {\n                self.changed = true;\n                continue;\n            }\n            if vk == VK_F1 '],
+  ['    fn lines(&self) -> Vec<String> {\n', '    fn lines(&self) -> Vec<String> {\n        if let Some(page) = crate::sixm_character::lines() {\n            return page;\n        }\n'],
+  ['        let line = if open { None } else { fps_line() };\n', '        let line = if open { None } else { crate::sixm_character::banner().or_else(fps_line) };\n'],
+];
+
+/** Le personnage du joueur : un module de plus (sixm_character.rs), appelé avant chaque dessin indexé et chaque dessin par mesh shader. */
+export const LIB_EDITS = [
+  ['#[cfg(windows)]\nmod draw;\n', '#[cfg(windows)]\nmod draw;\n// SixM : le personnage du joueur repéré et masqué (sixm_character.rs).\n#[cfg(windows)]\nmod sixm_character;\n'],
+];
+export const DRAW_EDITS = [
+  ['        if lost {\n            once!("indexed rectangles not drawn");\n        }\n',
+    '        if lost {\n            once!("indexed rectangles not drawn");\n        }\n        // SixM : le personnage du joueur, masqué (crate::sixm_character).\n        if crate::sixm_character::skip_indexed(self.index.address, first, indices, self.index.format, self.depth != 0) {\n            return;\n        }\n'],
+  ['        let ran = mesh_test() != 1\n            && mesh_kept(self.pipeline)\n',
+    '        // SixM : le personnage du joueur, masqué (crate::sixm_character).\n        if crate::sixm_character::skip_mesh(crate::pipeline::host_pipeline(self.pipeline as This).map(|p| p.name.as_str()), x, self.depth != 0) {\n            return;\n        }\n        let ran = mesh_test() != 1\n            && mesh_kept(self.pipeline)\n'],
 ];
 
 /**
- * Ajoute l'apparence SixM au menu F1 du code source `src`. Renvoie 'skinned', 'absent' (pas de menu F1)
- * ou 'unknown' (menu d'une autre forme : laissé tel quel).
+ * Ajoute au code source `src` l'apparence SixM du menu F1 (skin), la page « Personnage » et le masquage du
+ * personnage du joueur (character). Renvoie 'skinned', 'absent' (pas de menu F1) ou 'unknown' (code d'une autre forme :
+ * rien n'est touché). Tout ou rien : chaque texte cherché doit se trouver une seule fois dans son fichier.
  */
-export function skinMenu(src, skin) {
-  const menu = path.join(src, 'crates', 'victory-gpu', 'src', 'host', 'menu.rs');
-  if (!skin || !fs.existsSync(menu)) return 'absent';
-  let text = fs.readFileSync(menu, 'utf8');
-  const crlf = text.includes('\r\n');
-  if (crlf) text = text.replaceAll('\r\n', '\n');
-  for (const [from] of MENU_EDITS) if (text.split(from).length !== 2) return 'unknown';
-  for (const [from, to] of MENU_EDITS) text = text.replace(from, () => to);
-  const dir = path.join(path.dirname(menu), 'menu');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'skin.rs'), skin);
-  fs.writeFileSync(menu, crlf ? text.replaceAll('\n', '\r\n') : text);
+export function skinMenu(src, skin, character) {
+  const at = (...p) => path.join(src, 'crates', 'victory-gpu', 'src', ...p);
+  const menu = at('host', 'menu.rs');
+  // L'apparence dessine aussi la page « Personnage » : les deux vont ensemble.
+  if (!skin || !character || !fs.existsSync(menu)) return 'absent';
+  const plan = [[menu, MENU_EDITS], [at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS]];
+  const out = [];
+  for (const [file, edits] of plan) {
+    if (!fs.existsSync(file)) return 'unknown';
+    let text = fs.readFileSync(file, 'utf8');
+    const crlf = text.includes('\r\n');
+    if (crlf) text = text.replaceAll('\r\n', '\n');
+    for (const [from] of edits) if (text.split(from).length !== 2) return 'unknown';
+    for (const [from, to] of edits) text = text.replace(from, () => to);
+    out.push([file, crlf ? text.replaceAll('\n', '\r\n') : text]);
+  }
+  fs.mkdirSync(at('host', 'menu'), { recursive: true });
+  fs.writeFileSync(at('host', 'menu', 'skin.rs'), skin);
+  fs.writeFileSync(at('sixm_character.rs'), character);
+  for (const [file, text] of out) fs.writeFileSync(file, text);
   return 'skinned';
 }
 
@@ -427,8 +457,8 @@ export class VictoryBuilder {
       fs.mkdirSync(path.dirname(at('crates', 'sixm-bridge', f.name)), { recursive: true });
       fs.writeFileSync(at('crates', 'sixm-bridge', f.name), f.data);
     }
-    const skinned = skinMenu(this.src, this.module.skin);
-    if (skinned === 'skinned') this.#line('Menu F1 : apparence SixM ajoutée.');
+    const skinned = skinMenu(this.src, this.module.skin, this.module.character);
+    if (skinned === 'skinned') this.#line('Menu F1 : apparence SixM et page « Personnage » ajoutées.');
     else if (skinned === 'unknown') this.#line('Menu F1 : forme inconnue, menu d\'origine du portage gardé.');
     await this.#exec(cargo, ['update', '--workspace', '--offline', '--quiet'], options);
     const after = lockPackages(fs.readFileSync(at('Cargo.lock'), 'utf8'));

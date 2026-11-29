@@ -116,6 +116,8 @@ export class SixMClient {
   emitServer(name, ...args) { this.#send({ t: 'event', name, args }); }
 
   /** Touche Menu : le serveur répond par son menu principal. */
+  /** L'avatar choisi par le joueur (page « Personnage » du menu F1) : le serveur le vérifie. */
+  setAvatar({ model, scale, color } = {}) { this.#send({ t: 'avatar', model, scale, color }); }
   openMenu() { this.#send({ t: 'menuOpen' }); }
   /** Choix dans un menu : bouton validé, case cochée, liste ou curseur changé. */
   selectMenu(menu, item, value = null) { this.#send({ t: 'menu', menu: String(menu), item: String(item), value: cleanValue(value) }); }

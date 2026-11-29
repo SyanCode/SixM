@@ -23,6 +23,8 @@ const ROWS_TOP: f32 = 94.0;
 const MAX_ROWS: usize = 20;
 /// The menu's line SixM adds: the settings it recommends for this PC.
 const FOR_PC: &str = "SETTINGS FOR THIS PC (RESTARTS)";
+/// The menu's line SixM adds that opens the "Personnage" page (Tab does too).
+const CHARACTER: &str = "CHARACTER (TAB)";
 
 /// Whether the last picture was this one's (else the menu's own box, copied whole).
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -444,6 +446,7 @@ fn fr(s: &str) -> String {
         "SAVE FOR NEXT START" => "Enregistrer pour le prochain lancement",
         "PRELOAD SHADERS (RESTARTS THE GAME)" => "Précompiler les shaders (redémarre le jeu)",
         "RESET ALL TO PLAY DEFAULTS" => "Tout réinitialiser",
+        "CHARACTER (TAB)" => "Personnage : repérer, masquer, avatar (Tab)",
         "SETTINGS FOR THIS PC (RESTARTS)" => "Réglages adaptés à ce PC (redémarre le jeu)",
         "CLOSE" => "Fermer",
         // About the line picked.
@@ -526,24 +529,7 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
     let (note, link) = (lines[n - 2].trim(), lines[n - 1].trim());
     let (w, h) = (PANEL.0 as f32, PANEL.1 as f32);
 
-    p.canvas.gradient(BG_TOP, BG_BOTTOM);
-    p.ring((0.0, 0.0, w, h), RADIUS, BORDER);
-    // A thin accent across the top, fading out to the right.
-    for i in 0..24 {
-        let a = 1.0 - i as f32 / 24.0;
-        p.rect((w * i as f32 / 24.0, 0.0, w * (i + 1) as f32 / 24.0, 3.0), 0.0, ACCENT, a * a);
-    }
-
-    // Header.
-    p.text(Face::Title, PAD, 40.0, "Réglages", TEXT);
-    p.text(Face::Small, PAD, 66.0, "Chaque changement est enregistré tout de suite", MUTED);
-    let close = p.width(Face::Small, "Fermer");
-    p.text_right(Face::Small, w - PAD, 40.0, "Fermer", MUTED);
-    let esc = p.width(Face::Tiny, "ÉCHAP") + 14.0;
-    p.key(w - PAD - close - 10.0 - esc, 40.0, "ÉCHAP", None);
-    let f1 = p.width(Face::Tiny, "F1") + 14.0;
-    p.key(w - PAD - close - 10.0 - esc - 6.0 - f1.max(24.0), 40.0, "F1", None);
-    p.rect((PAD, 83.0, w - PAD, 84.0), 0.0, DIVIDER, 1.0);
+    frame(p, false, "Chaque changement est enregistré tout de suite");
 
     // The list.
     let mut was_setting = false;
@@ -553,19 +539,10 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
         match *r {
             Row::Setting { picked, label, value, changed, live } => {
                 if picked {
-                    p.rect((PAD - 12.0, top + 1.0, w - PAD + 12.0, top + ROW - 1.0), 8.0, ACCENT, 0.13);
-                    p.rect((PAD - 12.0, top + 7.0, PAD - 9.0, top + ROW - 7.0), 1.5, ACCENT, 1.0);
+                    picked_row(p, top);
                 }
                 p.text(Face::Label, PAD + 4.0, y, &fr(label), if picked { TEXT } else { LABEL });
-                let shown = fr(value);
-                let pw = (p.width(Face::Value, &shown) + 56.0).max(150.0);
-                let (x1, x0) = (w - PAD - 2.0, w - PAD - 2.0 - pw);
-                let (fill, ink, arrows) = if picked { (ACCENT, ON_ACCENT, ON_ACCENT) } else { (PILL, TEXT, FAINT) };
-                p.rect((x0, y - 11.0, x1, y + 11.0), 11.0, fill, 1.0);
-                p.chevron(x0 + 14.0, y, 4.0, -1, arrows);
-                p.chevron(x1 - 14.0, y, 4.0, 1, arrows);
-                let tw = p.width(Face::Value, &shown);
-                p.text(Face::Value, x0 + (pw - tw) / 2.0, y - 0.5, &shown, ink);
+                let x0 = value_pill(p, y, &fr(value), picked);
                 let mut x = x0 - 10.0;
                 if live {
                     x -= p.tag_right(x, y, "DIRECT", LIVE) + 8.0;
@@ -587,6 +564,7 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
                     "SAVE AND RESTART NOW" => ACCENT,
                     "RESET ALL TO PLAY DEFAULTS" => DANGER,
                     FOR_PC => LIVE,
+                    CHARACTER => ACCENT,
                     _ if picked => TEXT,
                     _ => LABEL,
                 };
@@ -613,6 +591,94 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
     }
 
     // About the line picked, else the keys.
+    let ib = about_box(p, &about);
+
+    // The note: what was just done, else what the marks mean.
+    let y = ib + 24.0;
+    if note.starts_with("* = CHANGED") || note.is_empty() {
+        p.rect((PAD + 2.0, y - 4.0, PAD + 10.0, y + 4.0), 4.0, CHANGED, 1.0);
+        let mut x = PAD + 18.0;
+        x += p.text(Face::Small, x, y, "Modifié : appliqué au prochain lancement", MUTED) + 24.0;
+        let tag = p.width(Face::Tiny, "DIRECT") + 12.0;
+        p.tag_right(x + tag, y, "DIRECT", LIVE);
+        p.text(Face::Small, x + tag + 8.0, y, "appliqué tout de suite", MUTED);
+    } else {
+        let colour = if ["COULD NOT", "FAILED", "NO FOLDER"].iter().any(|k| note.contains(k)) {
+            DANGER
+        } else if note.starts_with("ENTER AGAIN") {
+            CHANGED
+        } else {
+            ACCENT
+        };
+        p.rect((PAD + 1.0, y - 5.0, PAD + 11.0, y + 5.0), 5.0, colour, 1.0);
+        let note = p.fit(Face::Small, &fr(note), w - 2.0 * PAD - 18.0);
+        p.text(Face::Small, PAD + 18.0, y, &note, TEXT);
+    }
+
+    // Footer.
+    p.rect((PAD, h - 34.0, w - PAD, h - 33.0), 0.0, DIVIDER, 1.0);
+    p.text(Face::Tiny, PAD, h - 17.0, &link.to_ascii_lowercase(), FAINT);
+    p.text_right(Face::Tiny, w - PAD, h - 17.0, "SIXM", FAINT);
+    Some(())
+}
+
+/// The panel, its header (title, the two tabs, the keys that close it) and the line under it.
+fn frame<T: Text>(p: &mut Painter<'_, T>, character: bool, subtitle: &str) {
+    let w = PANEL.0 as f32;
+    p.canvas.gradient(BG_TOP, BG_BOTTOM);
+    p.ring((0.0, 0.0, w, PANEL.1 as f32), RADIUS, BORDER);
+    // A thin accent across the top, fading out to the right.
+    for i in 0..24 {
+        let a = 1.0 - i as f32 / 24.0;
+        p.rect((w * i as f32 / 24.0, 0.0, w * (i + 1) as f32 / 24.0, 3.0), 0.0, ACCENT, a * a);
+    }
+    p.text(Face::Title, PAD, 36.0, if character { "Personnage" } else { "Réglages" }, TEXT);
+    let close = p.width(Face::Small, "Fermer");
+    p.text_right(Face::Small, w - PAD, 36.0, "Fermer", MUTED);
+    let esc = p.width(Face::Tiny, "ÉCHAP") + 14.0;
+    p.key(w - PAD - close - 10.0 - esc, 36.0, "ÉCHAP", None);
+    let f1 = p.width(Face::Tiny, "F1") + 14.0;
+    p.key(w - PAD - close - 10.0 - esc - 6.0 - f1.max(24.0), 36.0, "F1", None);
+    // The tabs: Tab goes from one to the other.
+    let mut x = PAD;
+    for (label, on) in [("Réglages", !character), ("Personnage", character)] {
+        let tw = p.text(Face::Strong, x, 68.0, label, if on { TEXT } else { MUTED });
+        if on {
+            p.rect((x, 80.0, x + tw, 83.0), 1.5, ACCENT, 1.0);
+        }
+        x += tw + 22.0;
+    }
+    x += p.key(x - 6.0, 68.0, "TAB", None) + 2.0;
+    let room = w - PAD - x - 12.0;
+    let sub = p.fit(Face::Small, subtitle, room);
+    p.text_right(Face::Small, w - PAD, 68.0, &sub, MUTED);
+    p.rect((PAD, 83.0, w - PAD, 84.0), 0.0, DIVIDER, 1.0);
+}
+
+/// A row's highlight when it is picked.
+fn picked_row<T: Text>(p: &mut Painter<'_, T>, top: f32) {
+    let w = PANEL.0 as f32;
+    p.rect((PAD - 12.0, top + 1.0, w - PAD + 12.0, top + ROW - 1.0), 8.0, ACCENT, 0.13);
+    p.rect((PAD - 12.0, top + 7.0, PAD - 9.0, top + ROW - 7.0), 1.5, ACCENT, 1.0);
+}
+
+/// A value in its pill at the right of a row, centred on `y`: the pill's left edge.
+fn value_pill<T: Text>(p: &mut Painter<'_, T>, y: f32, shown: &str, picked: bool) -> f32 {
+    let w = PANEL.0 as f32;
+    let pw = (p.width(Face::Value, shown) + 56.0).max(150.0);
+    let (x1, x0) = (w - PAD - 2.0, w - PAD - 2.0 - pw);
+    let (fill, ink, arrows) = if picked { (ACCENT, ON_ACCENT, ON_ACCENT) } else { (PILL, TEXT, FAINT) };
+    p.rect((x0, y - 11.0, x1, y + 11.0), 11.0, fill, 1.0);
+    p.chevron(x0 + 14.0, y, 4.0, -1, arrows);
+    p.chevron(x1 - 14.0, y, 4.0, 1, arrows);
+    let tw = p.width(Face::Value, shown);
+    p.text(Face::Value, x0 + (pw - tw) / 2.0, y - 0.5, shown, ink);
+    x0
+}
+
+/// The box under the list: `about` lines, else the keys.
+fn about_box<T: Text>(p: &mut Painter<'_, T>, about: &[String]) -> f32 {
+    let w = PANEL.0 as f32;
     let (it, ib) = (ROWS_TOP + MAX_ROWS as f32 * ROW + 12.0, ROWS_TOP + MAX_ROWS as f32 * ROW + 92.0);
     if !about.is_empty() {
         p.rect((PAD, it, w - PAD, ib), 10.0, INFO, 1.0);
@@ -646,33 +712,88 @@ fn menu<T: Text>(p: &mut Painter<'_, T>, lines: &[String]) -> Option<()> {
             x += p.text(Face::Small, x, y, label, MUTED) + 28.0;
         }
     }
+    ib
+}
 
-    // The note: what was just done, else what the marks mean.
-    let y = ib + 24.0;
-    if note.starts_with("* = CHANGED") || note.is_empty() {
-        p.rect((PAD + 2.0, y - 4.0, PAD + 10.0, y + 4.0), 4.0, CHANGED, 1.0);
-        let mut x = PAD + 18.0;
-        x += p.text(Face::Small, x, y, "Modifié : appliqué au prochain lancement", MUTED) + 24.0;
-        let tag = p.width(Face::Tiny, "DIRECT") + 12.0;
-        p.tag_right(x + tag, y, "DIRECT", LIVE);
-        p.text(Face::Small, x + tag + 8.0, y, "appliqué tout de suite", MUTED);
-    } else {
-        let colour = if ["COULD NOT", "FAILED", "NO FOLDER"].iter().any(|k| note.contains(k)) {
-            DANGER
-        } else if note.starts_with("ENTER AGAIN") {
-            CHANGED
-        } else {
-            ACCENT
+/// The "Personnage" page (`crate::sixm_character`): its rows, what is said of the one picked, a note.
+fn character_page<T: Text>(p: &mut Painter<'_, T>) -> Option<()> {
+    let view = crate::sixm_character::view();
+    let (w, h) = (PANEL.0 as f32, PANEL.1 as f32);
+    frame(p, true, &view.subtitle);
+    let first = view.rows.iter().position(|r| r.picked).unwrap_or(0).saturating_sub(MAX_ROWS - 3).min(view.rows.len().saturating_sub(MAX_ROWS));
+    for (i, r) in view.rows.iter().skip(first).take(MAX_ROWS).enumerate() {
+        let top = ROWS_TOP + i as f32 * ROW;
+        let y = top + ROW / 2.0;
+        if r.picked {
+            picked_row(p, top);
+        }
+        let ink = match r.tone {
+            1 => ACCENT,
+            2 => DANGER,
+            _ if r.picked => TEXT,
+            _ => LABEL,
         };
-        p.rect((PAD + 1.0, y - 5.0, PAD + 11.0, y + 5.0), 5.0, colour, 1.0);
-        p.text(Face::Small, PAD + 18.0, y, &fr(note), TEXT);
+        let mut x = PAD + 4.0;
+        if let Some(ticked) = r.ticked {
+            p.rect((x, y - 8.0, x + 16.0, y + 8.0), 4.0, if ticked { ACCENT } else { PILL }, 1.0);
+            p.ring((x, y - 8.0, x + 16.0, y + 8.0), 4.0, if ticked { ACCENT } else { KEY_RIM });
+            if ticked {
+                p.rect((x + 4.0, y - 4.0, x + 12.0, y + 4.0), 2.0, ON_ACCENT, 1.0);
+            }
+            x += 26.0;
+        }
+        match &r.value {
+            Some(v) => {
+                p.text(Face::Label, x, y, &r.label, if r.picked { TEXT } else { LABEL });
+                value_pill(p, y, v, r.picked);
+            }
+            None => {
+                let face = if r.ticked.is_some() { Face::Label } else { Face::Strong };
+                p.text(face, x, y + 1.0, &r.label, ink);
+                if r.ticked.is_none() {
+                    p.chevron(w - PAD - 8.0, y + 1.0, 4.0, 1, if r.picked { TEXT } else { FAINT });
+                }
+            }
+        }
     }
-
-    // Footer.
+    if first > 0 {
+        p.chevron(w - 13.0, ROWS_TOP + 8.0, 4.0, -2, MUTED);
+    }
+    if first + MAX_ROWS < view.rows.len() {
+        p.chevron(w - 13.0, ROWS_TOP + MAX_ROWS as f32 * ROW - 8.0, 4.0, 2, MUTED);
+    }
+    let ib = about_box(p, &view.about);
+    let y = ib + 24.0;
+    if !view.note.is_empty() {
+        p.rect((PAD + 1.0, y - 5.0, PAD + 11.0, y + 5.0), 5.0, ACCENT, 1.0);
+        let note = p.fit(Face::Small, &view.note, w - 2.0 * PAD - 18.0);
+        p.text(Face::Small, PAD + 18.0, y, &note, TEXT);
+    }
     p.rect((PAD, h - 34.0, w - PAD, h - 33.0), 0.0, DIVIDER, 1.0);
-    p.text(Face::Tiny, PAD, h - 17.0, &link.to_ascii_lowercase(), FAINT);
+    p.text(Face::Tiny, PAD, h - 17.0, "votre personnage est repéré par ses dessins, sur ce pc seulement", FAINT);
     p.text_right(Face::Tiny, w - PAD, h - 17.0, "SIXM", FAINT);
     Some(())
+}
+
+/// A line of text in a pill at the top (`SIXM <text>`: SixM's own, such as a capture's count down).
+fn banner<T: Text>(p: &mut Painter<'_, T>, text: &str) -> Option<(f32, f32)> {
+    let h = 34.0;
+    let w = (p.width(Face::Line, text) + 52.0).min(p.canvas.w as f32 / p.k);
+    p.rect((0.0, 0.0, w, h), h / 2.0, BG_BOTTOM, 1.0);
+    p.ring((0.0, 0.0, w, h), h / 2.0, LIVE);
+    p.rect((16.0, h / 2.0 - 5.0, 26.0, h / 2.0 + 5.0), 5.0, LIVE, 1.0);
+    let fitted = p.fit(Face::Line, text, w - 52.0);
+    p.text(Face::Line, 36.0, h / 2.0 - 0.5, &fitted, TEXT);
+    Some((w, h))
+}
+
+/// Where the open menu goes (`free`: the room around it): in the middle, or to the left while the
+/// "Personnage" page shows a candidate, to leave the player seen.
+pub(super) fn place(scale: u32, free: (u32, u32)) -> (u32, u32) {
+    if ACTIVE.load(Ordering::Relaxed) && crate::sixm_character::aside() {
+        return ((24 * scale / 2).min(free.0), free.1 / 2);
+    }
+    (free.0 / 2, free.1 / 2)
 }
 
 /// The frame-rate line (`FPS: 58.3  FG: 116.6`) as a pill: its size at scale 2.
@@ -711,8 +832,15 @@ fn pill<T: Text>(p: &mut Painter<'_, T>, line: &str) -> Option<(f32, f32)> {
 /// pixels, or `None` if they are not lines this skin knows.
 fn render<T: Text>(canvas: &mut Canvas, text: &mut T, scale: u32, lines: &[String]) -> Option<(usize, usize)> {
     let mut p = Painter { canvas, text, k: scale as f32 / 2.0 };
+    if lines.first().is_some_and(|l| l == "SIXM CHARACTER") {
+        character_page(&mut p)?;
+        return Some((p.canvas.w, p.canvas.h));
+    }
     if let [line] = lines {
-        let (w, h) = pill(&mut p, line)?;
+        let (w, h) = match line.strip_prefix("SIXM ") {
+            Some(text) => banner(&mut p, text)?,
+            None => pill(&mut p, line)?,
+        };
         let (w, h) = (((w * p.k).ceil() as usize).min(p.canvas.w), ((h * p.k).ceil() as usize).min(p.canvas.h));
         LINE.store((w as u64) << 32 | h as u64, Ordering::Relaxed);
         return Some((w, h));

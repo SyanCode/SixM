@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createApp } from '../app/server.js';
-import { hideWarnings, isExe, MENU_EDITS, moduleSource, PINNED, skinMenu, VictoryBuilder } from '../app/builder.js';
+import { DRAW_EDITS, hideWarnings, isExe, LIB_EDITS, MENU_EDITS, moduleSource, PINNED, skinMenu, VictoryBuilder } from '../app/builder.js';
 
 const skip = process.platform !== 'win32' && 'Windows seulement';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sixm-'));
@@ -349,22 +349,27 @@ test('journal : avertissements du code du portage masqués, erreurs gardées', (
   ]);
 });
 
-test('menu F1 : apparence SixM branchée si le menu a la forme attendue, sinon laissé tel quel', () => {
-  const src = tmp(), menu = path.join(src, 'crates', 'victory-gpu', 'src', 'host', 'menu.rs');
-  const skin = Buffer.from('// apparence\n');
-  assert.equal(skinMenu(src, skin), 'absent');
-  fs.mkdirSync(path.dirname(menu), { recursive: true });
-  const original = MENU_EDITS.map(([from], i) => `// ${i}\n${from}`).join('\n').replaceAll('\n', '\r\n');
-  fs.writeFileSync(menu, original.replace('let part', 'let piece'));
-  assert.equal(skinMenu(src, skin), 'unknown');
-  assert.equal(fs.readFileSync(menu, 'utf8'), original.replace('let part', 'let piece'), 'rien de touché');
-  assert.ok(!fs.existsSync(path.join(path.dirname(menu), 'menu', 'skin.rs')));
-  fs.writeFileSync(menu, original);
-  assert.equal(skinMenu(src, skin), 'skinned');
-  const text = fs.readFileSync(menu, 'utf8');
-  assert.ok(!text.replaceAll('\r\n', '').includes('\n'), 'fins de ligne gardées');
-  for (const [, to] of MENU_EDITS) assert.ok(text.includes(to.replaceAll('\n', '\r\n')));
-  assert.deepEqual(fs.readFileSync(path.join(path.dirname(menu), 'menu', 'skin.rs')), skin);
+test('menu F1 : apparence SixM et page « Personnage » branchées si le code a la forme attendue, sinon rien n\'est touché', () => {
+  const src = tmp(), at = (...p) => path.join(src, 'crates', 'victory-gpu', 'src', ...p);
+  const skin = Buffer.from('// apparence\n'), character = Buffer.from('// personnage\n');
+  assert.equal(skinMenu(src, skin, character), 'absent');
+  fs.mkdirSync(at('host'), { recursive: true });
+  const original = (edits) => edits.map(([from], i) => `// ${i}\n${from}`).join('\n');
+  const files = [[at('host', 'menu.rs'), original(MENU_EDITS).replaceAll('\n', '\r\n')], [at('lib.rs'), original(LIB_EDITS)], [at('draw.rs'), original(DRAW_EDITS)]];
+  for (const [f, t] of files) fs.writeFileSync(f, t);
+  assert.equal(skinMenu(src, skin, null), 'absent', 'les deux vont ensemble');
+  fs.writeFileSync(at('draw.rs'), files[2][1].replace('once!', 'twice!'));
+  assert.equal(skinMenu(src, skin, character), 'unknown');
+  assert.equal(fs.readFileSync(at('host', 'menu.rs'), 'utf8'), files[0][1], 'rien de touché, même dans les autres fichiers');
+  assert.ok(!fs.existsSync(at('host', 'menu', 'skin.rs')) && !fs.existsSync(at('sixm_character.rs')));
+  fs.writeFileSync(at('draw.rs'), files[2][1]);
+  assert.equal(skinMenu(src, skin, character), 'skinned');
+  const menu = fs.readFileSync(at('host', 'menu.rs'), 'utf8');
+  assert.ok(!menu.replaceAll('\r\n', '').includes('\n'), 'fins de ligne gardées');
+  for (const [, to] of MENU_EDITS) assert.ok(menu.includes(to.replaceAll('\n', '\r\n')));
+  for (const [file, edits] of [[at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS]]) for (const [, to] of edits) assert.ok(fs.readFileSync(file, 'utf8').includes(to));
+  assert.deepEqual(fs.readFileSync(at('host', 'menu', 'skin.rs')), skin);
+  assert.deepEqual(fs.readFileSync(at('sixm_character.rs')), character);
 });
 
 test('menu F1 : l\'apparence compte dans l\'empreinte du module', () => {
@@ -373,6 +378,8 @@ test('menu F1 : l\'apparence compte dans l\'empreinte du module', () => {
   fs.writeFileSync(b, 'deux');
   const [x, y, none] = [moduleSource(undefined, a), moduleSource(undefined, b), moduleSource(undefined, path.join(dir, 'absent.rs'))];
   assert.notEqual(x.id, y.id);
+  assert.notEqual(moduleSource(undefined, a, a).id, moduleSource(undefined, a, b).id, 'le personnage compte aussi');
   assert.equal(none.skin, null);
   assert.ok(moduleSource().skin.toString().includes('pub(super) fn pieces'));
+  assert.ok(moduleSource().character.toString().includes('pub(crate) fn skip_indexed'));
 });

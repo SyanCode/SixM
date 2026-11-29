@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { cleanAbilities, cleanPointers, cleanResult, cleanScan } from '../game.js';
-import { DEFAULT_AVATAR } from '../avatars.js';
+import { cleanAvatar, DEFAULT_AVATAR } from '../avatars.js';
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { playerUid, verifyChallenge } from '../identity.js';
@@ -219,6 +219,19 @@ export class Network {
         this.events.emit('gameScan', player, cleanScan(m));
       } else if (m.t === 'gamePointers') {
         this.events.emit('gamePointers', player, cleanPointers(m));
+      } else if (m.t === 'avatar') {
+        // Son propre avatar (page « Personnage » du menu F1) : un modèle du serveur, une taille, une couleur.
+        const pick = {};
+        if (typeof m.model === 'string' && this.resources.models()[m.model]) pick.model = m.model;
+        if (Number.isFinite(m.scale)) pick.scale = m.scale;
+        if (m.color === null || typeof m.color === 'string') pick.color = m.color;
+        const avatar = cleanAvatar({ ...(player.avatar ?? DEFAULT_AVATAR), ...pick });
+        // Deux changements par seconde au plus : chacun est renvoyé à tous les joueurs.
+        if (JSON.stringify(avatar) !== JSON.stringify(player.avatar ?? DEFAULT_AVATAR) && Date.now() - (player.avatarAt ?? 0) >= 500) {
+          player.avatar = avatar;
+          player.avatarAt = Date.now();
+          this.sendRoster();
+        }
       } else if (m.t === 'menuOpen') {
         this.menus?.main(player);
       } else if (m.t === 'menu' && typeof m.menu === 'string' && typeof m.item === 'string') {

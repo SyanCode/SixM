@@ -122,3 +122,8 @@ sixm.getPlayer(id).avatar
 ```
 Le mod `menu` le propose dans « Mon profil » : modèle, taille, couleur.
 
+Le joueur peut aussi le choisir en jeu, dans la page « Personnage » du menu F1 de VIctory-NVIDIA (Tab) : SixM
+envoie au serveur le message `{ "t": "avatar", "model", "scale", "color" }`, vérifié comme `sixm.setAvatar`
+(un modèle du serveur, deux changements par seconde au plus). La même page repère le personnage du joueur parmi
+les dessins du jeu et le masque sur son écran (`integrations/victory/menu-skin/character.rs`).
+
