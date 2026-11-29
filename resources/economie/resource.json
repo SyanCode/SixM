@@ -1,0 +1,1 @@
+{ "name": "economie", "description": "Argent des joueurs, comme en mode histoire : solde gardé d'une partie à l'autre, salaire, virements, et dans le jeu si le profil du joueur le permet", "server": ["server.js"] }

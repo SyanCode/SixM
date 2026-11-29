@@ -217,7 +217,7 @@ test('héberger : créer, démarrer, mods à chaud, console, réglages, arrêt',
   await until(async () => (await host()).status === 'running', 'démarrage');
 
   await post(`/api/hosts/import?id=${id}&file=accueil.zip`, mod('accueil'));
-  assert.deepEqual((await host()).mods.map((m) => [m.name, m.enabled]), [['accueil', false], ['hello', true], ['menu', true]]);
+  assert.deepEqual((await host()).mods.map((m) => [m.name, m.enabled]), [['accueil', false], ['avatars', true], ['economie', true], ['hello', true], ['menu', true]]);
   await post('/api/hosts/mod', { id, name: 'accueil', enabled: true });
   await until(async () => (await host()).log.some((l) => l.includes('démarrée: accueil')), 'mod démarré à chaud');
   await assert.rejects(post('/api/hosts/mod', { id, name: '../x', enabled: true }), /mod inconnu/);

@@ -67,6 +67,17 @@ chez tous (null). Donnez toujours un retour après une action faite dans un menu
 `clouds`, `rain`, `thunder`, `fog`, `snow`), heure figée. Partagées par tous les joueurs ; une journée dure 48 minutes.
 SixM les affiche ; les appliquer dans le jeu revient au portage qui sait le faire.
 
+## Données gardées
+`sixm.storage.get(clé, défaut)`, `.set(clé, valeur)` (`null` efface), `.delete(clé)`, `.keys()` : des données JSON
+gardées d'un lancement à l'autre, dans `storage/<ressource>.json` du dossier du serveur (ou `SIXM_DATA_DIR`). Clés de
+128 caractères (`lettres chiffres _ : . @ -`), 1 Mio par ressource. Chaque ressource ne voit que les siennes.
+
+## Argent
+La ressource `economie` (installée sur les nouveaux serveurs) tient le solde de chaque joueur par identifiant SixM :
+5 000 $ à la première venue, 500 $ de salaire toutes les 10 minutes, menu « Argent » pour donner de l'argent à un
+joueur et, pour les admins, en ajouter ou en retirer. Si le profil local d'un joueur déclare `value.money` (i32),
+l'argent du mode histoire affiche ce solde (réécrit à chaque image : le serveur fait foi).
+
 ## Ressources
 `sixm.resources.list()` (`[{ name, running }]`), `.start(nom)`, `.stop(nom)`, `.restart(nom)`. Une ressource ne peut
 pas s'arrêter elle-même.

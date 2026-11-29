@@ -17,6 +17,7 @@ export const DEFAULTS = {
   autostart: [],
   bansFile: null, // null : bannissements en mémoire
   accessFile: null, // liste blanche et admins ; null : en mémoire
+  dataDir: null, // données des ressources (sixm.storage) ; null : en mémoire
   visibility: 'public', // public : annoncé sur le réseau local et aux annuaires ; private : seulement par adresse
   whitelist: false, // true : seuls les joueurs acceptés par l'hôte entrent
   tags: [],
@@ -43,6 +44,7 @@ const RULES = {
   autostart: (v) => Array.isArray(v) && v.every(text(64)),
   bansFile: nullable(text(1024)),
   accessFile: nullable(text(1024)),
+  dataDir: nullable(text(1024)),
   visibility: (v) => v === 'public' || v === 'private',
   whitelist: (v) => typeof v === 'boolean',
   tags: (v) => Array.isArray(v) && v.length <= 8 && v.every((t) => text(24)(t) && t.trim() !== ''),
@@ -108,7 +110,9 @@ export function loadConfig(dir, env = process.env) {
     fs.mkdirSync(data, { recursive: true });
     config.bansFile = path.join(data, path.basename(config.bansFile ?? 'bans.json'));
     config.accessFile = path.join(data, path.basename(config.accessFile ?? 'access.json'));
+    config.dataDir = data;
   } else {
+    config.dataDir = path.resolve(dir, config.dataDir ?? '.');
     config.bansFile = path.resolve(dir, config.bansFile ?? 'bans.json');
     config.accessFile = path.resolve(dir, config.accessFile ?? 'access.json');
   }

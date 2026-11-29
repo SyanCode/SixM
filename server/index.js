@@ -16,6 +16,7 @@ import { cleanAction, NO_ABILITIES, SCANNER_ACTIONS } from './game.js';
 import { cleanAvatar, DEFAULT_AVATAR } from './avatars.js';
 import { startConsole } from './console.js';
 import { UID } from './identity.js';
+import { Storage } from './storage.js';
 
 export async function createServer(rawConfig) {
   const config = normalizeConfig(rawConfig);
@@ -23,6 +24,7 @@ export async function createServer(rawConfig) {
   const world = new World();
   const bans = new BanList(config.bansFile);
   const access = new AccessList(config.accessFile);
+  const storage = new Storage(config.dataDir);
   let net, menus;
   const player = (id) => world.players.get(id);
   const view = (p) => p && { id: p.id, name: p.name, uid: p.uid, admin: access.isAdmin(p.uid), pos: p.pos, located: p.located, game: p.game ?? NO_ABILITIES, avatar: p.avatar ?? DEFAULT_AVATAR };
@@ -39,6 +41,8 @@ export async function createServer(rawConfig) {
   // API exposée aux scripts serveur de chaque ressource (global `sixm`).
   const api = (resource) => ({
     on: (name, fn) => events.on(name, fn, resource),
+    // Données gardées d'un lancement à l'autre (storage/<ressource>.json dans le dossier du serveur).
+    storage: storage.api(resource),
     onNet: (name, fn) => events.on(`net:${name}`, fn, resource),
     emitClient: (playerId, name, ...args) => net.sendToPlayer(playerId, { t: 'event', name, args }),
     emitAllClients: (name, ...args) => net.broadcast({ t: 'event', name, args }),
@@ -142,11 +146,12 @@ export async function createServer(rawConfig) {
   }, WORLD_SECONDS_PER_MINUTE * 1000);
   clock.unref();
   return {
-    config, events, world, resources, net, bans, access, menus,
+    config, events, world, resources, net, bans, access, menus, storage,
     stop: async () => {
       announce.stop();
       clearInterval(clock);
       for (const r of [...resources.running.keys()]) resources.stop(r);
+      storage.flush();
       await net.stop();
     },
   };
