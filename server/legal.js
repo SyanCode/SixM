@@ -55,6 +55,8 @@ function layout({ title, description, path, body, name, publicUrl = '' }) {
     `<meta property="og:description" content="${esc(description)}">`,
     url && `<meta property="og:url" content="${esc(url)}">`,
     `<meta name="twitter:card" content="summary">`,
+    `<meta name="twitter:title" content="${esc(title)}">`,
+    `<meta name="twitter:description" content="${esc(description)}">`,
     url && `<link rel="canonical" href="${esc(url)}">`,
   ].filter(Boolean).join('\n');
   const schema = path === '/' && publicUrl
