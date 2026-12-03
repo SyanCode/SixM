@@ -5,7 +5,12 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import { playerUid, verifyChallenge } from '../identity.js';
 import { cleanValue } from '../menus.js';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { renderPage, renderCrawlerFile } from '../legal.js';
+
+// Image de partage (Open Graph) : une capture de l'application, à remplacer par un visuel 1200×630.
+const OG_IMAGE = fileURLToPath(new URL('../../docs/images/play.jpg', import.meta.url));
 
 const PING_MS = 15000;
 const MAX_BUFFERED = 1 << 20;
@@ -97,6 +102,14 @@ export class Network {
         res.end(req.method === 'HEAD' ? undefined : html);
         return;
       }
+    }
+    if ((req.method === 'GET' || req.method === 'HEAD') && (req.url ?? '').split(/[?#]/)[0] === '/og-image.jpg') {
+      try {
+        const image = fs.readFileSync(OG_IMAGE);
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': image.length, 'cache-control': 'public, max-age=86400' });
+        res.end(req.method === 'HEAD' ? undefined : image);
+        return;
+      } catch { /* image absente : réponse 404 plus bas */ }
     }
     if (req.method === 'GET' || req.method === 'HEAD') {
       const file = renderCrawlerFile((req.url ?? '').split(/[?#]/)[0], this.config, req.headers.host);
