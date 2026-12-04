@@ -11,6 +11,8 @@ import { recommend } from './hardware.js';
  *   path   : le chemin dans `env` ; vide, celui que SixM a trouvé seul si l'option a `find`
  *            ({ kind, file } : voir sdks.js), sinon rien
  * fetch : bibliothèques que le portage sait télécharger lui-même (arguments de son victory.exe).
+ * app : la famille du portage (« victory » par défaut ; « darner » : apps/darner, darner.exe, variables DARNER_…).
+ * formerly : anciens ids du portage, repris dans les réglages.
  * launch(valeurs, exe, console, pc) : arguments de victory.exe quand le portage a son propre lanceur (sinon
  *   `run <exe> --execute --console <console>`) ; pc : ce PC (hardware.js), ou null s'il n'est pas encore connu.
  */
@@ -89,25 +91,27 @@ export const PORTS = [
     ],
   },
   {
-    id: 'victory-nvidia', name: 'VIctory-NVIDIA', author: 'trustno1-coder',
-    repo: 'https://github.com/trustno1-coder/VIctory-NVIDIA.git', pinned: 'f889bb076fa884fff8d2b6f0b50ac86f72abfd98',
-    url: 'https://github.com/trustno1-coder/VIctory-NVIDIA',
-    description: 'Fork de VIctory optimisé pour les cartes NVIDIA GeForce RTX : DLSS, génération d\'images DLSS (RTX 40 et 50) ou FSR 3, menu de réglages F1, statistiques F3. Les fichiers DLSS de NVIDIA ne sont pas fournis. 32 Go de RAM conseillés.',
-    tags: ['NVIDIA RTX', 'DLSS'],
-    // `victory get-dlss` : les fichiers de NVIDIA, depuis le GitHub de NVIDIA, dans %LOCALAPPDATA%\victory\nvidia-sdk.
+    // L'ancien VIctory-NVIDIA (trustno1-coder), renommé Darner : apps/darner, darner.exe, variables DARNER_…,
+    // %LOCALAPPDATA%\darner. Son dépôt d'origine n'est plus en ligne ; celui-ci est le miroir publié par l'équipe.
+    id: 'darner', name: 'Darner', author: 'tyr0nsur', app: 'darner', formerly: ['victory-nvidia'],
+    repo: 'https://github.com/tyr0nsur/Darner.git', pinned: 'e3dc83a1d3b8fd16de2302d496d4cb11b25bc38f',
+    url: 'https://github.com/tyr0nsur/Darner',
+    description: 'L\'ancien VIctory-NVIDIA, renommé : émulateur Xbox Series X|S pour PC Windows, optimisé pour les cartes NVIDIA GeForce RTX. DLSS, génération d\'images DLSS (RTX 40 et 50) ou FSR 3, menu de réglages F1 traduit avec détection du PC, statistiques F3. Les fichiers DLSS de NVIDIA ne sont pas fournis. 32 Go de RAM conseillés.',
+    tags: ['NVIDIA RTX', 'DLSS', 'Ex VIctory-NVIDIA'],
+    // `darner get-dlss` : les fichiers de NVIDIA, depuis le GitHub de NVIDIA, dans %LOCALAPPDATA%\darner\nvidia-sdk.
     fetch: { streamline: ['get-dlss'] },
     // Lancé par sa propre commande `play`, comme sans SixM : ses réglages (priorités, textures, DLSS, menu F1)
-    // sont ceux de sa version, sans copie à tenir à jour. Elle garde VICTORY_STREAMLINE_DIR et VICTORY_FIDELITYFX_DIR.
+    // sont ceux de sa version, sans copie à tenir à jour. Elle garde DARNER_STREAMLINE_DIR et DARNER_FIDELITYFX_DIR.
     env: {},
     // Réglages adaptés : ceux que hardware.js recommande pour ce PC, à la place des cinq suivants. Ce que le
     // menu F1 a enregistré passe toujours avant ; sa ligne « Réglages adaptés à ce PC » y remet ceux-ci.
-    // Plein écran : --set, seul moyen (le lanceur du portage efface les VICTORY_… reçus) ; il passe alors avant le menu F1.
+    // Plein écran : --set, seul moyen (le lanceur du portage efface les DARNER_… reçus) ; il passe alors avant le menu F1.
     // Shaders : précompilés au premier lancement de chaque version compilée (extra.firstRun), puis plus jamais.
     launch: (v, exe, console, pc, extra = {}) => {
       const r = v.auto && pc ? recommend(pc) : null;
       // Pendant la préparation le jeu ne tourne pas encore : tous les cœurs (le portage en garde un tiers sinon).
-      const preload = v.preload && extra.firstRun ? ['--preload', ...(extra.cores > 1 ? ['--set', `VICTORY_PRELOAD_JOBS=${extra.cores}`] : [])] : [];
-      const start = [...(v.fullscreen ? ['--set', 'VICTORY_FULLSCREEN=1'] : []), ...preload];
+      const preload = v.preload && extra.firstRun ? ['--preload', ...(extra.cores > 1 ? ['--set', `DARNER_PRELOAD_JOBS=${extra.cores}`] : [])] : [];
+      const start = [...(v.fullscreen ? ['--set', 'DARNER_FULLSCREEN=1'] : []), ...preload];
       if (r) {
         return [
           'play', exe, ...(console === 'series-s' || r.console === 'series-s' ? ['--series-s'] : []), '--res', r.res, '--dlss', r.dlss,
@@ -135,7 +139,7 @@ export const PORTS = [
       },
       {
         id: 'auto', type: 'bool', label: 'Réglages adaptés à ce PC', default: true,
-        description: 'SixM choisit image, DLSS, génération d\'images et limite d\'images/s selon la carte graphique et la RAM, pour que le jeu reste jouable. Désactivé : les réglages ci-dessous.',
+        description: 'SixM choisit image, DLSS, génération d\'images et limite d\'images/s selon la carte graphique et la RAM, pour que le jeu reste jouable. Désactivé : les réglages ci-dessous (ou ceux de la détection du menu F1 de Darner, qui passent avant).',
       },
       {
         id: 'native1440p', type: 'bool', label: 'Image en 2560×1440', default: true,
@@ -160,18 +164,27 @@ export const PORTS = [
         description: 'Ce que le menu F1 du jeu a enregistré passe avant ces réglages.',
       },
       {
-        id: 'streamline', type: 'path', label: 'Dossier DLSS de NVIDIA', env: 'VICTORY_STREAMLINE_DIR', default: '', folder: true,
+        id: 'streamline', type: 'path', label: 'Dossier DLSS de NVIDIA', env: 'DARNER_STREAMLINE_DIR', default: '', folder: true,
         description: 'Le dossier qui contient sl.interposer.dll (NVIDIA Streamline). Vide : SixM le cherche seul.',
         find: { kind: 'streamline', file: 'sl.interposer.dll' },
       },
       {
-        id: 'fidelityfx', type: 'path', label: 'Dossier FidelityFX', env: 'VICTORY_FIDELITYFX_DIR', default: '', folder: true,
+        id: 'fidelityfx', type: 'path', label: 'Dossier FidelityFX', env: 'DARNER_FIDELITYFX_DIR', default: '', folder: true,
         description: 'Pour FSR 3 : le dossier qui contient amd_fidelityfx_loader_dx12.dll et amd_fidelityfx_framegeneration_dx12.dll. Vide : SixM le cherche seul.',
         find: { kind: 'fidelityfx', file: 'amd_fidelityfx_framegeneration_dx12.dll' },
       },
     ],
   },
 ];
+
+/** Famille d'un portage : nom du programme et de ses crates, préfixe de ses variables, son dossier dans %LOCALAPPDATA%. */
+export function family(port) {
+  const app = port?.app ?? 'victory';
+  return { app, exe: `${app}.exe`, prefix: `${app.toUpperCase()}_`, home: app };
+}
+
+/** L'id actuel d'un portage (un ancien id, comme victory-nvidia devenu darner, ou l'id tel quel). */
+export const currentId = (id) => PORTS.find((p) => p.formerly?.includes(id))?.id ?? id;
 
 /** Dépôt GitHub public, adresse https. */
 export const isRepo = (url) => typeof url === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+?(\.git)?$/.test(url);

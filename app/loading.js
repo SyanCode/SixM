@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 
 /**
- * L'écran de chargement de SixM (SixM Link --loading) : SixM suit le journal du lancement de VIctory-NVIDIA,
+ * L'écran de chargement de SixM (SixM Link --loading) : SixM suit le journal du lancement de Darner (ex VIctory-NVIDIA),
  * en tire l'étape et la progression, et les écrit dans un petit fichier JSON que l'écran relit. Le chargement est
  * fini quand le module SixM dans le jeu dit que l'écran titre est passé (SIXM_READY_FILE : le jeu dessine des scènes),
  * 90 s après la première image au plus, ou à la première image si l'écran titre n'est pas passé tout seul.
@@ -42,7 +42,7 @@ export function readLine(state, line) {
 export class LoadingTracker {
   constructor({ log, status, ready, server = '', skipTitle = true, pid = 0, maxTitleMs = 90000, onPreloaded = () => {} }) {
     Object.assign(this, { log, status, ready, maxTitleMs, onPreloaded });
-    this.state = { step: STEPS.start, title: 'Lancement de VIctory-NVIDIA', detail: 'Préparation', progress: null, server, pid, skipTitle, done: false };
+    this.state = { step: STEPS.start, title: 'Lancement de Darner', detail: 'Préparation', progress: null, server, pid, skipTitle, done: false };
     this.offset = 0;
     this.rest = '';
     try { fs.rmSync(ready, { force: true }); } catch { /* rien à effacer */ }

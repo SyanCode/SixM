@@ -13,7 +13,7 @@ import { characterEnv, localModels, watchCharacter } from './character.js';
 import { detect, menuEnv, summary } from './hardware.js';
 import { Hosts, lanAddress } from './hosts.js';
 import { Discovery, fetchDirectories } from './discovery.js';
-import { cleanOptions, customPort, findOptions, isRepo, portArgs, portEnv, PORTS } from './ports.js';
+import { cleanOptions, customPort, family, findOptions, isRepo, portArgs, portEnv, PORTS } from './ports.js';
 import { findSdk, searchRoots } from './sdks.js';
 import { findVictory, Launcher, resolveGame } from './launcher.js';
 import { Session } from './session.js';
@@ -70,7 +70,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     const key = port.custom ? `custom ${port.repo} ${port.pinned}` : port.id;
     if (!builders.has(key)) {
       builders.set(key, new VictoryBuilder(port.id === 'victory' ? path.join(dataDir, 'victory') : path.join(dataDir, 'ports', port.id), {
-        name: port.name, repo: port.repo, pinned: port.pinned, logDir: path.join(dataDir, 'logs'),
+        name: port.name, repo: port.repo, pinned: port.pinned, app: family(port).app, logDir: path.join(dataDir, 'logs'),
         // Installé : devient le programme lancé, si ce portage est toujours celui choisi.
         onInstalled: (exe) => { if (settings.value.port === port.id) settings.update({ victory: exe }); },
         ...builderOptions,
@@ -97,12 +97,12 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     foundCache.set(port.id, { at: Date.now(), value });
     return value;
   };
-  // L'écran de chargement de VIctory-NVIDIA (SixM Link --loading), du lancement au monde dessiné.
+  // L'écran de chargement des portages lancés par leur propre `play` (Darner), du lancement au monde dessiné.
   let loading = null;
   const readyFile = path.join(dataDir, 'ready.txt');
   const showLoading = async () => {
     const port = portOf(settings.value.port);
-    if (!linkSupported || port.id !== 'victory-nvidia' || !launcher.pid) return;
+    if (!linkSupported || !port.launch || !launcher.pid) return;
     loading?.stop();
     const exe = settings.value.victory;
     const status = path.join(dataDir, 'loading.json');
@@ -118,7 +118,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     } catch (e) { console.error('[chargement]', e.message); }
   };
 
-  // Ce PC, lu une fois en arrière-plan : réglages adaptés de VIctory-NVIDIA, et la ligne du menu F1 qui les remet.
+  // Ce PC, lu une fois en arrière-plan : réglages adaptés de Darner, et la ligne du menu F1 qui les remet.
   let pc = null;
   detect().then((value) => { pc = value; }, () => {});
   // La page « Personnage » du menu F1 : modèles proposés (ceux du serveur rejoint, sinon ceux de SixM), et
@@ -128,7 +128,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
   const character = watchCharacter(characterFile, (avatar) => { if (session.status === 'connected') session.client?.setAvatar(avatar); });
   const launchEnv = () => ({
     ...portEnv(portOf(settings.value.port), settings.value.portOptions[settings.value.port], found(settings.value.port, true)),
-    ...menuEnv(pc),
+    ...menuEnv(pc, undefined, family(portOf(settings.value.port)).prefix),
     ...characterEnv(characterFile, models()),
     SIXM_READY_FILE: readyFile, // écrit par le module SixM dans le jeu quand le monde est dessiné
     ...(settings.value.scanner && { SIXM_SCANNER: '1' }), // lu par le module SixM au lancement du jeu
@@ -144,7 +144,7 @@ export async function createApp({ dataDir, port = 0, adapterOptions, builderOpti
     if (!seen.includes(key)) try { fs.writeFileSync(preparedFile, [...seen.slice(-20), key].join('\n') + '\n'); } catch { /* préparé de nouveau la prochaine fois */ }
   };
   const launchArgs = (exe, console) => portArgs(portOf(settings.value.port), settings.value.portOptions[settings.value.port], exe, console, pc,
-    { firstRun: portOf(settings.value.port).id === 'victory-nvidia' && firstRun(settings.value.victory), cores: os.availableParallelism?.() ?? os.cpus().length });
+    { firstRun: !!portOf(settings.value.port).launch && firstRun(settings.value.victory), cores: os.availableParallelism?.() ?? os.cpus().length });
   const victory = current();
   if (!victoryValid() && victory.supported) {
     const known = victory.installed();

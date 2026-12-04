@@ -38,10 +38,10 @@ export function resolveGame(target) {
   throw new Error(exes.length ? 'Plusieurs programmes dans ce dossier : choisissez le .exe du jeu' : 'Aucun programme du jeu (.exe) dans ce dossier');
 }
 
-/** VIctory lit `victory.toml` dans son dossier courant : on remonte depuis l'exe pour le trouver. */
+/** VIctory lit `victory.toml` (Darner `darner.toml`) dans son dossier courant : on remonte depuis l'exe pour le trouver. */
 export function workingDir(victory) {
   for (let dir = path.dirname(victory), last = ''; dir !== last; last = dir, dir = path.dirname(dir))
-    if (['victory.toml', '.victory-root'].some((f) => fs.existsSync(path.join(dir, f)))) return dir;
+    if (['victory.toml', '.victory-root', 'darner.toml', '.darner-root'].some((f) => fs.existsSync(path.join(dir, f)))) return dir;
   return path.dirname(victory);
 }
 
@@ -56,10 +56,16 @@ export function findVictory(victory) {
   });
 }
 
-/** Chemins que le joueur a pu régler lui-même : gardés. Les autres VICTORY_… viennent du portage choisi. */
-const KEPT = ['VICTORY_CONFIG', 'VICTORY_GAME_DIR', 'VICTORY_CACHE_DIR', 'VICTORY_DATA_DIR', 'VICTORY_FIDELITYFX_DIR', 'VICTORY_STREAMLINE_DIR'];
-function portBase() {
-  return Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^VICTORY_/i.test(k) || KEPT.includes(k.toUpperCase())));
+/**
+ * Chemins que le joueur a pu régler lui-même : gardés. Les autres VICTORY_… et DARNER_… (Darner, l'ancien
+ * VIctory-NVIDIA) viennent du portage choisi.
+ */
+const KEPT = ['CONFIG', 'GAME_DIR', 'CACHE_DIR', 'DATA_DIR', 'FIDELITYFX_DIR', 'STREAMLINE_DIR', 'HOME'];
+export function portBase(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => {
+    const m = /^(?:VICTORY|DARNER)_(.*)$/i.exec(k);
+    return !m || KEPT.includes(m[1].toUpperCase());
+  }));
 }
 
 /**
@@ -95,7 +101,7 @@ export class Launcher {
     if (this.status !== 'running') this.bridge = { port, token: crypto.randomBytes(24).toString('hex'), profiles: this.profiles };
   }
 
-  /** extraEnv : réglages du portage (variables VICTORY_…) ; argsFor(exe, console) : sa ligne de commande. */
+  /** extraEnv : réglages du portage (variables VICTORY_… ou DARNER_…) ; argsFor(exe, console) : sa ligne de commande. */
   launch(victory, game, extraEnv = {}, argsFor = (exe, console) => ['run', exe, '--execute', '--console', console]) {
     if (this.status === 'running') throw new Error('VIctory est déjà lancé');
     const exe = this.check(victory, game);

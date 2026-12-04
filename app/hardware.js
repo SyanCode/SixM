@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 
 /**
  * Ce PC : la carte graphique (nom, mémoire vidéo), la RAM, le processeur, et les réglages de
- * VIctory-NVIDIA qui le gardent jouable. Lu une fois, sans rien installer : nvidia-smi (livré avec le
+ * Darner (ex VIctory-NVIDIA) qui le gardent jouable. Lu une fois, sans rien installer : nvidia-smi (livré avec le
  * pilote NVIDIA), sinon le registre de Windows.
  */
 
@@ -57,11 +57,11 @@ export function rtx(name = '') {
 export const TIERS = ['Minimal', 'Bas', 'Moyen', 'Élevé', 'Très élevé'];
 
 /**
- * Réglages de VIctory-NVIDIA pour ce PC : le plus beau qui reste jouable. Le portage est lourd (environ
+ * Réglages de Darner (l'ancien VIctory-NVIDIA) pour ce PC : le plus beau qui reste jouable. Le portage est lourd (environ
  * 28 images/s en 1440p sur une RTX 5070) : la marge vient du profil Series S, de la scène en 1080p, du
  * DLSS en mode Performance et de la génération d'images des RTX 40 et 50. La RAM compte aussi (32 Go
  * conseillés) : en dessous, moins de mémoire demandée.
- * Renvoie { tier, label, console, res, dlss, framegen, fps } (valeurs du lanceur `victory play`).
+ * Renvoie { tier, label, console, res, dlss, framegen, fps } (valeurs du lanceur `darner play`).
  */
 export function recommend(pc) {
   const card = rtx(pc?.gpu);
@@ -94,8 +94,11 @@ export function recommend(pc) {
 const DLSS = { off: 'sans DLSS', dlaa: 'DLAA', quality: 'DLSS Qualité', balanced: 'DLSS Équilibré', performance: 'DLSS Performance', ultraperformance: 'DLSS Ultra performance' };
 const RES = { 1440: '2560×1440', '1080to1440': '1080p vers 1440p', '4k': '3840×2160' };
 
-/** Ce que le menu F1 en dit (SIXM_PC : trois lignes séparées par « | ») et applique (SIXM_RECOMMENDED). */
-export function menuEnv(pc, r = recommend(pc)) {
+/**
+ * Ce que le menu F1 en dit (SIXM_PC : trois lignes séparées par « | ») et applique (SIXM_RECOMMENDED).
+ * prefix : celui des variables du portage (VICTORY_, DARNER_).
+ */
+export function menuEnv(pc, r = recommend(pc), prefix = 'VICTORY_') {
   if (!pc) return {};
   const card = pc.gpu ? `${pc.gpu.replace(/^NVIDIA\s+/i, '')}${pc.vramMB ? `, ${Math.round(pc.vramMB / 1024)} Go de mémoire vidéo` : ''}` : 'Carte graphique inconnue';
   const picture = [r.console === 'series-s' ? 'Series S' : 'Series X', r.console === 'series-s' ? null : RES[r.res], DLSS[r.dlss]].filter(Boolean).join(', ');
@@ -103,7 +106,7 @@ export function menuEnv(pc, r = recommend(pc)) {
   return {
     SIXM_PC: [`Détecté : ${card}, ${pc.ramGB} Go de RAM`, `Profil ${r.label} : ${picture}`, `${pace}. Entrée : appliquer et relancer.`].join('|'),
     SIXM_RECOMMENDED: [['CONSOLE', r.console], ['RES', r.res], ['DLSS', r.dlss], ['FRAMEGEN', r.framegen], ['FPS', r.fps]]
-      .map(([k, v]) => `VICTORY_MENU_${k}=${v}`).join(';'),
+      .map(([k, v]) => `${prefix}MENU_${k}=${v}`).join(';'),
   };
 }
 

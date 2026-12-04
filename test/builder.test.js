@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createApp } from '../app/server.js';
-import { DRAW_EDITS, fileDates, hideWarnings, INPUT_EDITS, isExe, keepDates, LIB_EDITS, MENU_EDITS, moduleSource, PINNED, skinMenu, VictoryBuilder } from '../app/builder.js';
+import { DARNER_MENU_EDITS, DRAW_EDITS, fileDates, hideWarnings, INPUT_EDITS, isExe, keepDates, LIB_EDITS, MENU_EDITS, moduleSource, PINNED, skinMenu, VictoryBuilder } from '../app/builder.js';
 
 const skip = process.platform !== 'win32' && 'Windows seulement';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sixm-'));
@@ -378,6 +378,32 @@ test('menu F1 : apparence SixM et page « Personnage » branchées si le code a 
   for (const [file, edits] of [[at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS], [input, INPUT_EDITS]]) for (const [, to] of edits) assert.ok(fs.readFileSync(file, 'utf8').includes(to));
   assert.deepEqual(fs.readFileSync(at('host', 'menu', 'skin.rs')), skin);
   assert.deepEqual(fs.readFileSync(at('sixm_character.rs')), character);
+});
+
+test('Darner : son menu F1 gardé, le reste de SixM ajouté dans ses crates (darner-gpu, darner-hle)', () => {
+  const src = tmp(), at = (...p) => path.join(src, 'crates', 'darner-gpu', 'src', ...p);
+  const skin = Buffer.from('// apparence\n'), character = Buffer.from('// personnage\n');
+  const original = (edits) => edits.map(([from], i) => `// ${i}\n${from}`).join('\n');
+  const input = path.join(src, 'crates', 'darner-hle', 'src', 'modules', 'gameinput.rs');
+  fs.mkdirSync(at('host'), { recursive: true });
+  fs.mkdirSync(path.dirname(input), { recursive: true });
+  assert.equal(DARNER_MENU_EDITS.length, 1, 'seulement le tour de chaque image');
+  // Son menu à lui : seule la ligne du tour de chaque image y est.
+  fs.writeFileSync(at('host', 'menu.rs'), `const ACTIONS: [&str; 10] = [];\n${original(DARNER_MENU_EDITS)}`);
+  for (const [f, e] of [[at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS], [input, INPUT_EDITS]]) fs.writeFileSync(f, original(e));
+  assert.equal(skinMenu(src, skin, character), 'absent', 'pas de crates victory-…');
+  assert.equal(skinMenu(src, skin, character, 'darner'), 'character');
+  assert.ok(fs.readFileSync(at('host', 'menu.rs'), 'utf8').includes('crate::sixm_character::tick()'));
+  assert.ok(!fs.existsSync(at('host', 'menu', 'skin.rs')), 'son apparence à lui');
+  assert.deepEqual(fs.readFileSync(at('sixm_character.rs')), character);
+  for (const [file, edits] of [[at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS], [input, INPUT_EDITS]]) for (const [, to] of edits) assert.ok(fs.readFileSync(file, 'utf8').includes(to));
+});
+
+test('famille du portage : nom du programme, nom refusé s\'il sort des lettres', () => {
+  const b = new VictoryBuilder(tmp(), { app: 'darner', supported: false });
+  assert.deepEqual([b.app, b.exeName], ['darner', 'darner.exe']);
+  assert.equal(new VictoryBuilder(tmp(), { supported: false }).exeName, 'victory.exe');
+  assert.throws(() => new VictoryBuilder(tmp(), { app: '../x', supported: false }), /inconnue/);
 });
 
 test('menu F1 : l\'apparence compte dans l\'empreinte du module', () => {

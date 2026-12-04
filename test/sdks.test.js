@@ -19,6 +19,8 @@ test('DLSS et FidelityFX trouvés seuls : endroits connus, SDK décompressé, ca
     assert.equal(findSdk('streamline', ctx), path.join(home, 'Downloads', 'streamline-sdk-v2.14.16', 'bin', 'x64'));
     touch(local, 'victory', 'nvidia-sdk', 'Streamline', 'bin', 'x64', 'sl.interposer.dll');
     assert.equal(findSdk('streamline', ctx), path.join(local, 'victory', 'nvidia-sdk', 'Streamline', 'bin', 'x64'), 'celui de « victory get-dlss » d\'abord');
+    touch(local, 'darner', 'nvidia-sdk', 'Streamline', 'bin', 'x64', 'sl.interposer.dll');
+    assert.equal(findSdk('streamline', ctx), path.join(local, 'darner', 'nvidia-sdk', 'Streamline', 'bin', 'x64'), 'celui de « darner get-dlss » avant');
 
     touch(home, 'FidelityFX-SDK-v2.0', 'Kits', 'FidelityFX', 'signedbin', 'amd_fidelityfx_upscaler_dx12.dll');
     assert.equal(findSdk('fidelityfx', ctx, 'amd_fidelityfx_upscaler_dx12.dll'), path.join(home, 'FidelityFX-SDK-v2.0', 'Kits', 'FidelityFX', 'signedbin'));
@@ -26,14 +28,14 @@ test('DLSS et FidelityFX trouvés seuls : endroits connus, SDK décompressé, ca
     touch(exeDir, 'fidelityfx', 'amd_fidelityfx_framegeneration_dx12.dll');
     assert.equal(findSdk('fidelityfx', ctx, 'amd_fidelityfx_framegeneration_dx12.dll'), path.join(exeDir, 'fidelityfx'));
 
-    const nv = PORTS.find((p) => p.id === 'victory-nvidia');
+    const nv = PORTS.find((p) => p.id === 'darner');
     const found = findOptions(nv, ctx, findSdk);
     assert.deepEqual(Object.keys(found), ['streamline', 'fidelityfx']);
     const env = portEnv(nv, {}, found);
-    assert.equal(env.VICTORY_STREAMLINE_DIR, found.streamline);
-    assert.equal(env.VICTORY_FIDELITYFX_DIR, path.join(exeDir, 'fidelityfx'));
-    assert.equal(portEnv(nv, { streamline: 'D:\\SL' }, found).VICTORY_STREAMLINE_DIR, 'D:\\SL', 'le choix du joueur passe avant');
-    assert.equal(portEnv(nv, {}, { streamline: null }).VICTORY_STREAMLINE_DIR, undefined);
+    assert.equal(env.DARNER_STREAMLINE_DIR, found.streamline);
+    assert.equal(env.DARNER_FIDELITYFX_DIR, path.join(exeDir, 'fidelityfx'));
+    assert.equal(portEnv(nv, { streamline: 'D:\\SL' }, found).DARNER_STREAMLINE_DIR, 'D:\\SL', 'le choix du joueur passe avant');
+    assert.equal(portEnv(nv, {}, { streamline: null }).DARNER_STREAMLINE_DIR, undefined);
   } finally {
     fs.rmSync(t, { recursive: true, force: true });
   }
@@ -50,11 +52,11 @@ test('API : dossiers trouvés dans l\'état, téléchargement par le portage seu
   };
   try {
     const st = await call('/api/state');
-    const nv = st.ports.find((p) => p.id === 'victory-nvidia');
+    const nv = st.ports.find((p) => p.id === 'darner');
     assert.deepEqual([nv.found, nv.fetch], [{ streamline: 'C:\\SL', fidelityfx: null }, ['streamline']]);
     assert.ok(!nv.options.some((o) => 'find' in o));
     await assert.rejects(call('/api/ports/fetch', { kind: 'streamline' }), /ne sait pas/, 'VIctory choisi : rien à télécharger');
-    await call('/api/ports/select', { id: 'victory-nvidia' });
+    await call('/api/ports/select', { id: 'darner' });
     await assert.rejects(call('/api/ports/fetch', { kind: 'streamline' }), /n'est pas installé/);
     await assert.rejects(call('/api/victory/rebuild', { force: true }), /n'est pas installé/);
   } finally {

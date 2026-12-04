@@ -1,6 +1,6 @@
 //! SixM: the player's character, found among the draws and hidden; the F1 menu's "Personnage" page
 //! (MIT, written for SixM; not part of VIctory). SixM adds this file to the port's source as
-//! `crates/victory-gpu/src/sixm_character.rs` while it builds the port.
+//! `crates/victory-gpu/src/sixm_character.rs` (for Darner, `crates/darner-gpu/…`) while it builds the port.
 //!
 //! The layer knows no characters: only draws. A part of a character is told by what it draws,
 //! not by where: a hash of the first indices of its index buffer and their count (addresses change
@@ -119,7 +119,9 @@ fn file() -> Option<std::path::PathBuf> {
     let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
     set("SIXM_CHARACTER_FILE")
         .or_else(|| set("VICTORY_MENU_FILE").and_then(|f| f.parent().map(|d| d.join("sixm-character.txt"))))
+        .or_else(|| set("DARNER_MENU_FILE").and_then(|f| f.parent().map(|d| d.join("sixm-character.txt"))))
         .or_else(|| set("VICTORY_HOME").map(|h| h.join("sixm-character.txt")))
+        .or_else(|| set("DARNER_HOME").map(|h| h.join("sixm-character.txt")))
         .or_else(|| set("LOCALAPPDATA").map(|b| b.join("victory").join("sixm-character.txt")))
 }
 

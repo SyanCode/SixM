@@ -71,7 +71,7 @@ export function moduleSource(dir = MODULE, skinFile = SKIN, characterFile = CHAR
 }
 
 /**
- * Le menu F1 des portages qui en ont un (crates/victory-gpu/src/host/menu.rs, VIctory-NVIDIA) : SixM y
+ * Le menu F1 des portages qui en ont un (crates/victory-gpu/src/host/menu.rs, VIctory-NVIDIA ; Darner garde le sien, voir DARNER_MENU_EDITS) : SixM y
  * branche son apparence (skin.rs, code original) à la place de la boîte noire en police 5×7. Chaque texte
  * cherché doit s'y trouver une seule fois ; sinon le menu reste celui du portage, rien n'est touché.
  */
@@ -249,17 +249,27 @@ export const DRAW_EDITS = [
 ];
 
 /**
- * Ajoute au code source `src` l'apparence SixM du menu F1 (skin), la page « Personnage » et le masquage du
- * personnage du joueur (character). Renvoie 'skinned', 'absent' (pas de menu F1) ou 'unknown' (code d'une autre forme :
- * rien n'est touché). Tout ou rien : chaque texte cherché doit se trouver une seule fois dans son fichier.
+ * Darner a son propre menu F1, moderne, traduit, avec sa détection du PC (AUTO-DETECT) : il garde son apparence.
+ * SixM n'y branche que son tour de chaque image (sixm_character::tick) : le monde dessiné ferme l'écran de
+ * chargement de SixM et arrête les appuis sur A de l'écran titre ; les parties du personnage déjà cochées restent masquées.
  */
-export function skinMenu(src, skin, character) {
-  const at = (...p) => path.join(src, 'crates', 'victory-gpu', 'src', ...p);
+export const DARNER_MENU_EDITS = MENU_EDITS.filter(([from]) => from === '        self.warmup();\n');
+
+/**
+ * Ajoute au code source `src` l'apparence SixM du menu F1 (skin), la page « Personnage » et le masquage du
+ * personnage du joueur (character). Renvoie 'skinned', 'character' (Darner : son menu gardé, le reste ajouté),
+ * 'absent' (pas de menu F1) ou 'unknown' (code d'une autre forme : rien n'est touché). Tout ou rien : chaque texte
+ * cherché doit se trouver une seule fois dans son fichier. app : la famille du portage (victory, darner), qui
+ * nomme ses crates.
+ */
+export function skinMenu(src, skin, character, app = 'victory') {
+  const at = (...p) => path.join(src, 'crates', `${app}-gpu`, 'src', ...p);
   const menu = at('host', 'menu.rs');
+  const own = app === 'darner';
   // L'apparence dessine aussi la page « Personnage » : les deux vont ensemble.
   if (!skin || !character || !fs.existsSync(menu)) return 'absent';
-  const plan = [[menu, MENU_EDITS], [at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS],
-    [path.join(src, 'crates', 'victory-hle', 'src', 'modules', 'gameinput.rs'), INPUT_EDITS]];
+  const plan = [[menu, own ? DARNER_MENU_EDITS : MENU_EDITS], [at('lib.rs'), LIB_EDITS], [at('draw.rs'), DRAW_EDITS],
+    [path.join(src, 'crates', `${app}-hle`, 'src', 'modules', 'gameinput.rs'), INPUT_EDITS]];
   const out = [];
   for (const [file, edits] of plan) {
     if (!fs.existsSync(file)) return 'unknown';
@@ -270,11 +280,13 @@ export function skinMenu(src, skin, character) {
     for (const [from, to] of edits) text = text.replace(from, () => to);
     out.push([file, crlf ? text.replaceAll('\n', '\r\n') : text]);
   }
-  fs.mkdirSync(at('host', 'menu'), { recursive: true });
-  fs.writeFileSync(at('host', 'menu', 'skin.rs'), skin);
+  if (!own) {
+    fs.mkdirSync(at('host', 'menu'), { recursive: true });
+    fs.writeFileSync(at('host', 'menu', 'skin.rs'), skin);
+  }
   fs.writeFileSync(at('sixm_character.rs'), character);
   for (const [file, text] of out) fs.writeFileSync(file, text);
-  return 'skinned';
+  return own ? 'character' : 'skinned';
 }
 
 /** Empreinte et dates de fichiers (ceux qui manquent sont ignorés). */
@@ -361,8 +373,13 @@ export class VictoryBuilder {
    * name : nom du portage dans les messages ; pinned : commit installé par défaut, ou null pour le dernier
    * commit publié (dépôt choisi par l'utilisateur).
    */
-  constructor(dir, { onInstalled = () => {}, tools = {}, repo = REPO, pinned = PINNED, name = 'VIctory', module = MODULE, supported = process.platform === 'win32', logDir = dir } = {}) {
-    Object.assign(this, { dir, repo, pinned, name, supported, onInstalled, module: moduleSource(module) });
+  /**
+   * app : la famille du portage, qui nomme son programme et ses crates (victory : apps/victory, victory.exe,
+   * crates/victory-gpu ; darner : apps/darner, darner.exe, crates/darner-gpu).
+   */
+  constructor(dir, { onInstalled = () => {}, tools = {}, repo = REPO, pinned = PINNED, name = 'VIctory', app = 'victory', module = MODULE, supported = process.platform === 'win32', logDir = dir } = {}) {
+    if (!/^[a-z][a-z0-9-]*$/.test(app)) throw new Error(`famille de portage inconnue : ${app}`);
+    Object.assign(this, { dir, repo, pinned, name, app, exeName: `${app}.exe`, supported, onInstalled, module: moduleSource(module) });
     this.tools = { ...defaultTools(), ...tools };
     this.src = path.join(dir, 'src');
     this.logFile = path.join(logDir, 'victory-build.log');
@@ -460,7 +477,7 @@ export class VictoryBuilder {
     return this.#run('rebuild', () => this.#build(async () => installed.commit, { force }));
   }
 
-  /** Lance le victory.exe installé avec `args` (le portage télécharge lui-même ce qu'il lui faut), journal en direct. */
+  /** Lance le programme installé (victory.exe, darner.exe) avec `args` (le portage télécharge lui-même ce qu'il lui faut), journal en direct. */
   fetch(args, step = 'Téléchargement') {
     const installed = this.installed();
     if (!installed) throw new Error(`${this.name} n'est pas installé`);
@@ -536,7 +553,7 @@ export class VictoryBuilder {
 
     const commit = await target();
     this.#alive();
-    const done = path.join(this.dir, 'builds', `${commit.slice(0, 12)}-${this.module.id.slice(0, 6)}`, 'victory.exe');
+    const done = path.join(this.dir, 'builds', `${commit.slice(0, 12)}-${this.module.id.slice(0, 6)}`, this.exeName);
     if (force || !isExe(done)) {
       if (force) {
         this.#line('Recompilation complète : les fichiers déjà compilés sont effacés.');
@@ -566,7 +583,7 @@ export class VictoryBuilder {
    * pris pour neuf) ; s'il ne peut pas être remplacé (le jeu tourne), la version de builds/ est lancée.
    */
   #place(built) {
-    const dir = path.join(this.dir, 'game'), exe = path.join(dir, 'victory.exe');
+    const dir = path.join(this.dir, 'game'), exe = path.join(dir, this.exeName);
     const digest = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
     try {
       if (isExe(exe) && digest(exe) === digest(built)) return exe;
@@ -607,10 +624,9 @@ export class VictoryBuilder {
    */
   #touched() {
     const files = [
-      ['Cargo.lock'], ['apps', 'victory', 'Cargo.toml'], ['apps', 'victory', 'src', 'main.rs'],
-      ['crates', 'victory-gpu', 'src', 'host', 'menu.rs'], ['crates', 'victory-gpu', 'src', 'host', 'menu', 'skin.rs'],
-      ['crates', 'victory-gpu', 'src', 'lib.rs'], ['crates', 'victory-gpu', 'src', 'draw.rs'], ['crates', 'victory-gpu', 'src', 'sixm_character.rs'],
-      ['crates', 'victory-hle', 'src', 'modules', 'gameinput.rs'],
+      ['Cargo.lock'], ['apps', this.app, 'Cargo.toml'], ['apps', this.app, 'src', 'main.rs'],
+      ...[['host', 'menu.rs'], ['host', 'menu', 'skin.rs'], ['lib.rs'], ['draw.rs'], ['sixm_character.rs']].map((p) => ['crates', `${this.app}-gpu`, 'src', ...p]),
+      ['crates', `${this.app}-hle`, 'src', 'modules', 'gameinput.rs'],
       ...this.module.files.map((f) => ['crates', 'sixm-bridge', ...f.name.split('/')]),
     ].map((p) => path.join(this.src, ...p));
     return fileDates(files);
@@ -652,10 +668,10 @@ export class VictoryBuilder {
       if (text.split(pattern).length !== 2) throw new Error(`${this.name} a changé : ${path.basename(file)} ne se laisse plus compléter`);
       fs.writeFileSync(file, text.replace(pattern, (m) => m + added));
     };
-    edit(at('apps', 'victory', 'Cargo.toml'), /^\[dependencies\]\r?\n/m, 'sixm-bridge = { path = "../../crates/sixm-bridge" }\n');
+    edit(at('apps', this.app, 'Cargo.toml'), /^\[dependencies\]\r?\n/m, 'sixm-bridge = { path = "../../crates/sixm-bridge" }\n');
     // Le module démarre son fil après ce que le portage veut faire avant tout (réserver sa mémoire, choisir
     // son Direct3D 12), juste avant qu'il lise sa ligne de commande ; sinon en tête de main.
-    const main = at('apps', 'victory', 'src', 'main.rs'), text = fs.readFileSync(main, 'utf8');
+    const main = at('apps', this.app, 'src', 'main.rs'), text = fs.readFileSync(main, 'utf8');
     const late = /^fn main\(\)[^{\n]*\{\r?\n[\s\S]*?^(?=    let cli = )/m;
     if (/reserve_upload_space|match_d3d12_core/.test(text) && text.split(/^    let cli = /m).length === 2) edit(main, late, '    sixm_bridge::start();\n');
     else edit(main, /^fn main\(\)[^{\n]*\{\r?\n/m, '    sixm_bridge::start();\n');
@@ -664,8 +680,9 @@ export class VictoryBuilder {
       fs.mkdirSync(path.dirname(at('crates', 'sixm-bridge', f.name)), { recursive: true });
       fs.writeFileSync(at('crates', 'sixm-bridge', f.name), f.data);
     }
-    const skinned = skinMenu(this.src, this.module.skin, this.module.character);
+    const skinned = skinMenu(this.src, this.module.skin, this.module.character, this.app);
     if (skinned === 'skinned') this.#line('Menu F1 : apparence SixM et page « Personnage » ajoutées.');
+    else if (skinned === 'character') this.#line(`Menu F1 de ${this.name} gardé ; écran titre passé et personnage masqué ajoutés.`);
     else if (skinned === 'unknown') this.#line('Menu F1 : forme inconnue, menu d\'origine du portage gardé.');
     await this.#exec(cargo, ['update', '--workspace', '--offline', '--quiet'], options);
     const after = lockPackages(fs.readFileSync(at('Cargo.lock'), 'utf8'));
@@ -675,7 +692,7 @@ export class VictoryBuilder {
 
   #cargoEnv() {
     const env = { ...process.env, CARGO_TARGET_DIR: path.join(this.dir, 'target'), CARGO_TERM_COLOR: 'never', CARGO_TERM_PROGRESS_WHEN: 'always', CARGO_TERM_PROGRESS_WIDTH: '100' };
-    delete env.CARGO_BUILD_TARGET; // déplacerait victory.exe
+    delete env.CARGO_BUILD_TARGET; // déplacerait le programme compilé
     delete env.RUSTUP_TOOLCHAIN; // VIctory épingle sa version de Rust
     return env;
   }
@@ -684,20 +701,20 @@ export class VictoryBuilder {
     this.#progress('Compilation', 0);
     const target = path.join(this.dir, 'target');
     const env = this.#cargoEnv();
-    const built = path.join(target, 'release', 'victory.exe');
+    const built = path.join(target, 'release', this.exeName);
     fs.rmSync(built, { force: true }); // ne jamais prendre un ancien résultat pour un nouveau
-    await this.#exec(this.tools.cargo(), ['build', '--release', '-p', 'victory', '--locked'], { cwd: this.src, env, cargo: true });
+    await this.#exec(this.tools.cargo(), ['build', '--release', '-p', this.app, '--locked'], { cwd: this.src, env, cargo: true });
 
     this.#progress('Vérification', null);
-    if (!isExe(built)) throw new Error('cargo n\'a pas produit victory.exe');
+    if (!isExe(built)) throw new Error(`cargo n'a pas produit ${this.exeName}`);
     const dir = path.dirname(done);
     const staging = `${dir}.tmp`;
     fs.rmSync(staging, { recursive: true, force: true });
     fs.mkdirSync(staging, { recursive: true });
-    fs.copyFileSync(built, path.join(staging, 'victory.exe'));
+    fs.copyFileSync(built, path.join(staging, this.exeName));
     fs.copyFileSync(path.join(this.src, 'LICENSE'), path.join(staging, 'LICENSE'));
     // Aide seulement : aucun jeu n'est lancé.
-    await this.#capture([path.join(staging, 'victory.exe')], ['--help'], { cwd: staging });
+    await this.#capture([path.join(staging, this.exeName)], ['--help'], { cwd: staging });
     this.#alive();
     fs.rmSync(dir, { recursive: true, force: true });
     fs.renameSync(staging, dir);

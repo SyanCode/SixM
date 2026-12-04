@@ -12,6 +12,7 @@ export const KINDS = {
     file: 'sl.interposer.dll',
     // Dossier fixe, relatif à une racine.
     fixed: (c) => [
+      c.localAppData && [c.localAppData, 'darner', 'nvidia-sdk', 'Streamline', 'bin', 'x64'],
       c.localAppData && [c.localAppData, 'victory', 'nvidia-sdk', 'Streamline', 'bin', 'x64'],
       c.src && [c.src, 'nvidia-sdk', 'Streamline', 'bin', 'x64'],
       c.exeDir && [c.exeDir, 'nvidia-sdk', 'Streamline', 'bin', 'x64'],
@@ -27,8 +28,10 @@ export const KINDS = {
       c.exeDir && [c.exeDir, 'fidelityfx'],
       c.src && [c.src, 'amd-sdk', 'FidelityFX', 'bin'],
       c.src && [c.src, 'fidelityfx'],
-      c.localAppData && [c.localAppData, 'victory', 'fidelityfx'],
-      c.localAppData && [c.localAppData, 'victory', 'amd-sdk', 'FidelityFX', 'bin'],
+      ...['darner', 'victory'].flatMap((home) => [
+        c.localAppData && [c.localAppData, home, 'fidelityfx'],
+        c.localAppData && [c.localAppData, home, 'amd-sdk', 'FidelityFX', 'bin'],
+      ]),
       c.exeDir && [c.exeDir],
     ],
     named: /fidelityfx/i,

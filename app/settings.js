@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createIdentity, isIdentity, playerUid } from '../server/identity.js';
-import { isRepo, PORTS } from './ports.js';
+import { currentId, isRepo, PORTS } from './ports.js';
 
 const DEFAULTS = {
   name: 'Joueur', autoUpdate: true, scanner: false, target: 'demo', victory: '', games: [], favorites: [], recents: [], directories: [],
@@ -11,8 +11,25 @@ const DEFAULTS = {
 const PORT_IDS = [...PORTS.map((p) => p.id), 'custom'];
 const clean = (v, max) => String(v).replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().slice(0, max);
 
+/**
+ * Portage renommé (VIctory-NVIDIA devenu Darner) : ses options passent au nouvel id. Le programme compilé de
+ * l'ancien n'est pas celui du nouveau : il est oublié, et l'interface propose d'installer le nouveau.
+ */
+function migrate(raw) {
+  const s = { ...raw };
+  const portOptions = s.portOptions && typeof s.portOptions === 'object' ? { ...s.portOptions } : {};
+  for (const old of Object.keys(portOptions)) {
+    const id = currentId(old);
+    if (id !== old && !portOptions[id]) portOptions[id] = portOptions[old];
+    if (id !== old) delete portOptions[old];
+  }
+  s.portOptions = portOptions;
+  if (typeof s.port === 'string' && currentId(s.port) !== s.port) Object.assign(s, { port: currentId(s.port), victory: '' });
+  return s;
+}
+
 function normalize(raw) {
-  const s = { ...DEFAULTS, ...raw };
+  const s = { ...DEFAULTS, ...migrate(raw) };
   const address = (v) => (typeof v === 'string' ? clean(v, 255) : '');
   const games = (Array.isArray(s.games) ? s.games : []).slice(0, 20).map((g) => ({
     id: /^[a-f0-9]{8}$/.test(g?.id) ? g.id : crypto.randomBytes(4).toString('hex'),

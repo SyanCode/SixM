@@ -1655,7 +1655,7 @@ static class Loading
             g.DrawString("Six", logo, ink, left, y, tight);
             SizeF six = g.MeasureString("Six", logo, int.MaxValue, tight);
             g.DrawString("M", logo, accent, left + six.Width + 2 * k, y, tight);
-            g.DrawString(st.Server.Length > 0 ? "En ligne · " + st.Server : "Solo · VIctory-NVIDIA", sub, muted, left + 6 * k, y + six.Height + 6 * k);
+            g.DrawString(st.Server.Length > 0 ? "En ligne · " + st.Server : "Solo · Darner", sub, muted, left + 6 * k, y + six.Height + 6 * k);
         }
 
         // Étapes.

@@ -34,13 +34,14 @@ test('profils : le plus beau qui reste jouable', () => {
 });
 
 test('lancement : réglages adaptés par défaut, ceux choisis sinon ; le menu F1 sait les remettre', () => {
-  const nv = PORTS.find((p) => p.id === 'victory-nvidia'), rig = pc('NVIDIA GeForce RTX 4060', 8, 16);
-  assert.deepEqual(portArgs(nv, {}, 'g.exe', 'series-x', rig), ['play', 'g.exe', '--res', '1080to1440', '--dlss', 'performance', '--framegen', '2', '--fps', '120', '--set', 'VICTORY_FULLSCREEN=1']);
+  const nv = PORTS.find((p) => p.id === 'darner'), rig = pc('NVIDIA GeForce RTX 4060', 8, 16);
+  assert.deepEqual(portArgs(nv, {}, 'g.exe', 'series-x', rig), ['play', 'g.exe', '--res', '1080to1440', '--dlss', 'performance', '--framegen', '2', '--fps', '120', '--set', 'DARNER_FULLSCREEN=1']);
   assert.deepEqual(portArgs(nv, {}, 'g.exe', 'series-s', rig).slice(0, 3), ['play', 'g.exe', '--series-s'], 'Series S choisie : gardée');
   assert.deepEqual(portArgs(nv, { auto: false, fullscreen: false }, 'g.exe', 'series-x', rig), ['play', 'g.exe', '--res', '1440', '--dlss', 'quality', '--fps', '1000']);
   assert.deepEqual(portArgs(nv, { fullscreen: false }, 'g.exe', 'series-x', null), ['play', 'g.exe', '--res', '1440', '--dlss', 'quality', '--fps', '1000'], 'PC pas encore lu');
   const env = menuEnv(rig);
   assert.equal(env.SIXM_RECOMMENDED, 'VICTORY_MENU_CONSOLE=series-x;VICTORY_MENU_RES=1080to1440;VICTORY_MENU_DLSS=performance;VICTORY_MENU_FRAMEGEN=2;VICTORY_MENU_FPS=120');
+  assert.match(menuEnv(rig, undefined, 'DARNER_').SIXM_RECOMMENDED, /^DARNER_MENU_CONSOLE=series-x;/, 'les variables de Darner');
   assert.equal(env.SIXM_PC.split('|').length, 3);
   assert.match(env.SIXM_PC, /^Détecté : GeForce RTX 4060, 8 Go de mémoire vidéo, 16 Go de RAM\|Profil Moyen : /);
   assert.deepEqual(menuEnv(null), {});
