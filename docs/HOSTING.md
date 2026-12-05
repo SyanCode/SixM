@@ -80,6 +80,19 @@ Console : `players`, `kick <id>`, `ban <id>`, `bans`, `unban <ip|identifiant>`, 
 `whitelist add|remove <identifiant>`, `admin <id> [off]`, `access reload`, `resources`, `start|stop|restart <ressource>`,
 `info`, `quit`. Les bannissements (par IP et par identifiant) sont gardés dans `bans.json`.
 
+## Limite de mémoire (Linux, systemd)
+`npm start` borne déjà le tas de Node à 256 Mio (`--max-old-space-size=256`), mais pas la mémoire hors tas
+(tampons, WebAssembly). Sur un serveur partagé, ajoutez une limite au service pour qu'une fuite ne prive pas les autres
+services : `sudo systemctl edit <service>` (sur Mas : `mas-app-sixm.service`), puis
+```ini
+[Service]
+MemoryHigh=450M
+MemoryMax=512M
+```
+et `sudo systemctl restart <service>`. 512 Mio est une valeur de départ : à ajuster après avoir observé la mémoire
+utilisée avec `maxPlayers` et les mods réels (`systemctl status <service>`). Au-delà de `MemoryMax`, le noyau arrête le
+processus et systemd le relance.
+
 ## Sécurité
 - `ws://` n'est pas chiffré, mot de passe compris. Sur Internet, placez un reverse proxy TLS devant
   (joueurs en `wss://…`), avec `host: "127.0.0.1"` et `trustProxy: true`.
